@@ -38,10 +38,7 @@ export const StartOverlay: React.FC<StartOverlayProps> = ({
   onOpenHangar,
 }) => {
   const [mode, setMode] = useState<GameMode>('journey');
-  const [selectedStageId, setSelectedStageId] = useState<string>(() => {
-    const latestUnlocked = STAGES[Math.min(progression.unlockedStages, STAGES.length) - 1];
-    return latestUnlocked?.id ?? STAGES[0].id;
-  });
+  const [selectedStageId, setSelectedStageId] = useState<string>(STAGES[0].id);
   const [freeZone, setFreeZone] = useState<ZoneId>('bedroom');
 
   const activePlane =

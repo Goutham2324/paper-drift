@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { GameEngine } from './game/GameEngine';
 import { GameMode, HudSnapshot, LightingMood, ZONES, ZoneId } from './game/types';
+import { STAGES } from './game/Stages';
 import { HUD } from './components/HUD';
 import { StartOverlay } from './components/StartOverlay';
 import { PauseOverlay } from './components/PauseOverlay';
@@ -56,7 +57,7 @@ const INITIAL_HUD: HudSnapshot = {
     bestTimeSeconds: null,
     bestMedal: 'none',
     completedRuns: 0,
-    unlockedStages: 1,
+    unlockedStages: STAGES.length,
     stageRecords: {},
     missionProgress: {
       thermal_rider: 0,
@@ -88,7 +89,15 @@ export const App: React.FC = () => {
     const engine = new GameEngine(
       mountRef.current,
       (snapshot) => setHud(snapshot),
-      () => setReady(true)
+      () => {
+        setReady(true);
+        const params = new URLSearchParams(window.location.search);
+        const stageParam = Number(params.get('stage'));
+        if (stageParam >= 1 && stageParam <= STAGES.length) {
+          const target = STAGES[stageParam - 1];
+          engine.startGame('journey', target.startZone, target.id);
+        }
+      }
     );
     engineRef.current = engine;
     return () => {

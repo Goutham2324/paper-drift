@@ -37,7 +37,7 @@ const DEFAULT_STATE: ProgressionState = {
   bestTimeSeconds: null,
   bestMedal: 'none',
   completedRuns: 0,
-  unlockedStages: 1,
+  unlockedStages: STAGES.length,
   stageRecords: {},
   missionProgress: { ...DEFAULT_MISSIONS },
   completedMissions: [],
@@ -83,10 +83,11 @@ export class ProgressionStore {
   }
 
   /**
-   * Hydrates cloud save from CrazyGames SDK Data Module once SDK.init() resolves.
+   * Hydrates cloud save from CrazyGames SDK Data Module or Playgama Bridge Storage
+   * once portalSDK.init() resolves.
    */
-  syncFromPortal(): void {
-    const cloudRaw = portalSDK.readCloudData(STORAGE_KEY);
+  async syncFromPortal(): Promise<void> {
+    const cloudRaw = await portalSDK.readCloudDataAsync(STORAGE_KEY);
     if (!cloudRaw) return;
     try {
       const parsed = JSON.parse(cloudRaw) as Partial<ProgressionState>;
@@ -118,10 +119,7 @@ export class ProgressionStore {
       bestTimeSeconds: typeof parsed.bestTimeSeconds === 'number' ? parsed.bestTimeSeconds : null,
       bestMedal: parsed.bestMedal ?? 'none',
       completedRuns: typeof parsed.completedRuns === 'number' ? parsed.completedRuns : 0,
-      unlockedStages:
-        typeof parsed.unlockedStages === 'number'
-          ? Math.max(1, Math.min(STAGES.length, parsed.unlockedStages))
-          : 1,
+      unlockedStages: STAGES.length,
       stageRecords:
         parsed.stageRecords && typeof parsed.stageRecords === 'object' ? parsed.stageRecords : {},
       missionProgress: {

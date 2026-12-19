@@ -94,6 +94,7 @@ export class GameEngine {
   private touchInput: FlightInput = { pitch: 0, turn: 0, boost: false };
   private userMutedPref = false;
   private unsubPortalMute: (() => void) | null = null;
+  private unsubPortalPause: (() => void) | null = null;
 
   private camPos = new THREE.Vector3(0, 22, 46);
   private camLook = new THREE.Vector3(0, 17, 20);
@@ -167,10 +168,18 @@ export class GameEngine {
     window.addEventListener('mousemove', this.handleMouseMove);
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
 
-    // 6. Subscribe to CrazyGames platform muteAudio & preload assets
+    // 6. Subscribe to portal platform muteAudio & pause listeners and preload assets
     this.unsubPortalMute = portalSDK.onPortalMuteChange((portalMuted) => {
       this.audio.setMuted(portalMuted || this.userMutedPref);
       this.emitHud();
+    });
+    this.unsubPortalPause = portalSDK.onPortalPauseChange((paused) => {
+      if (paused) {
+        this.audio.setMuted(true);
+        if (this.phase === 'playing') this.pause();
+      } else {
+        this.audio.setMuted(portalSDK.isPortalAudioMuted() || this.userMutedPref);
+      }
     });
     void this.initWorldAsync();
   }
@@ -205,7 +214,7 @@ export class GameEngine {
     await Promise.all([portalSDK.init(), this.assets.preloadAll()]);
     if (this.disposed) return;
 
-    this.progression.syncFromPortal();
+    await this.progression.syncFromPortal();
     this.audio.setMuted(portalSDK.isPortalAudioMuted() || this.userMutedPref);
 
     this.world = new WorldBuilder(this.textures, this.assets, this.mood);
@@ -1051,6 +1060,7 @@ export class GameEngine {
     window.removeEventListener('mousemove', this.handleMouseMove);
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     this.unsubPortalMute?.();
+    this.unsubPortalPause?.();
     portalSDK.gameplayStop();
     this.audio.dispose();
     this.textures.dispose();
