@@ -1,25 +1,27 @@
 import * as THREE from 'three';
 import { ProceduralTextures } from './ProceduralTextures';
 import { AssetLoader } from './AssetLoader';
+import { PLANE_CATALOG, PlaneSpec, TRAIL_CATALOG, TrailSpec } from './types';
 
 /**
- * Handcrafted crisp folded origami paper plane (powered by headless Blender sculpted GLB
- * when loaded, with procedural fallback) + real-time wingtip ribbon trails.
- * Oriented facing -Z (nose at z = -1.28, tail at z = +0.84, wingspan = 1.84).
+ * Supports live switching between all 4 Headless Blender sculpted origami planes
+ * + 5 unlockable wingtip ribbon trail styles (including animated Aurora Prism!).
  */
 export class PaperPlaneModel {
   readonly group = new THREE.Group();
   readonly bodyGroup = new THREE.Group();
   readonly trailGroup = new THREE.Group();
 
-  private leftWingPivot = new THREE.Group();
-  private rightWingPivot = new THREE.Group();
-  private blenderPlaneRoot: THREE.Group | null = null;
+  private textures: ProceduralTextures;
+  private assets?: AssetLoader;
+  private activeMeshRoot: THREE.Object3D | null = null;
   private leftTipAnchor = new THREE.Object3D();
   private rightTipAnchor = new THREE.Object3D();
 
+  private trailSpec: TrailSpec = TRAIL_CATALOG[0];
+
   // Dynamic wingtip ribbon trail buffers
-  private readonly trailPointsCount = 34;
+  private readonly trailPointsCount = 36;
   private leftHistory: THREE.Vector3[] = [];
   private rightHistory: THREE.Vector3[] = [];
   private leftRibbonGeo: THREE.BufferGeometry;
@@ -30,126 +32,29 @@ export class PaperPlaneModel {
   private tempVecA = new THREE.Vector3();
   private tempVecB = new THREE.Vector3();
   private tempUp = new THREE.Vector3();
+  private tempColor = new THREE.Color();
   private trailInitialized = false;
 
-  constructor(textures: ProceduralTextures, assets?: AssetLoader) {
-    const glbPlane = assets?.clone('paper_plane') ?? null;
+  constructor(
+    textures: ProceduralTextures,
+    assets?: AssetLoader,
+    initialPlane: PlaneSpec = PLANE_CATALOG[0],
+    initialTrail: TrailSpec = TRAIL_CATALOG[0]
+  ) {
+    this.textures = textures;
+    this.assets = assets;
+    this.trailSpec = initialTrail;
 
-    if (glbPlane) {
-      // Sculpted Blender GLB origami dart (with Solidify paper thickness, Bevel creases, gold nose foil)
-      this.blenderPlaneRoot = glbPlane;
-      this.bodyGroup.add(glbPlane);
-      this.leftTipAnchor.position.set(-0.9, 0.22, 0.78);
-      this.rightTipAnchor.position.set(0.9, 0.22, 0.78);
-      this.bodyGroup.add(this.leftTipAnchor, this.rightTipAnchor);
-    } else {
-      const paperTex = textures.paperGrain();
-
-      const paperMat = new THREE.MeshStandardMaterial({
-        map: paperTex,
-        color: new THREE.Color('#fffcf5'),
-        roughness: 0.72,
-        metalness: 0.02,
-        side: THREE.DoubleSide,
-      });
-
-      const innerCreaseMat = new THREE.MeshStandardMaterial({
-        color: new THREE.Color('#efe7d8'),
-        roughness: 0.85,
-        metalness: 0.0,
-        side: THREE.DoubleSide,
-      });
-
-      const accentStripeMat = new THREE.MeshStandardMaterial({
-        color: new THREE.Color('#e86a4a'),
-        roughness: 0.55,
-        metalness: 0.05,
-        side: THREE.DoubleSide,
-      });
-
-      const keelGeo = new THREE.BufferGeometry();
-      const keelVerts = new Float32Array([
-        0, 0.02, -1.25,
-        -0.05, 0.02, 0.82,
-        0, -0.26, 0.65,
-        0, 0.02, -1.25,
-        0, -0.26, 0.65,
-        0.05, 0.02, 0.82,
-      ]);
-      keelGeo.setAttribute('position', new THREE.BufferAttribute(keelVerts, 3));
-      keelGeo.computeVertexNormals();
-      const keelMesh = new THREE.Mesh(keelGeo, innerCreaseMat);
-      keelMesh.castShadow = true;
-      keelMesh.receiveShadow = true;
-      this.bodyGroup.add(keelMesh);
-
-      const buildWing = (side: -1 | 1): THREE.Group => {
-        const pivot = new THREE.Group();
-        const s = side;
-        const wingGeo = new THREE.BufferGeometry();
-        const verts = new Float32Array([
-          0, 0.02, -1.25,
-          s * 0.05, 0.02, 0.82,
-          s * 0.78, 0.09, 0.68,
-          0, 0.02, -1.25,
-          s * 0.24, 0.045, 0.78,
-          s * 0.05, -0.05, 0.80,
-          s * 0.78, 0.09, 0.68,
-          s * 0.52, 0.065, -0.05,
-          s * 0.88, 0.21, 0.76,
-        ]);
-        const uvs = new Float32Array([
-          0.5, 0.0, 0.5, 1.0, 1.0, 0.9,
-          0.5, 0.0, 0.65, 1.0, 0.5, 1.0,
-          0.95, 0.9, 0.8, 0.4, 1.0, 1.0,
-        ]);
-        wingGeo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
-        wingGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-        wingGeo.computeVertexNormals();
-
-        const wingMesh = new THREE.Mesh(wingGeo, paperMat);
-        wingMesh.castShadow = true;
-        wingMesh.receiveShadow = true;
-        pivot.add(wingMesh);
-
-        const stripeGeo = new THREE.BufferGeometry();
-        const stripeVerts = new Float32Array([
-          s * 0.46, 0.068, -0.1,
-          s * 0.68, 0.088, 0.70,
-          s * 0.77, 0.095, 0.68,
-        ]);
-        stripeGeo.setAttribute('position', new THREE.BufferAttribute(stripeVerts, 3));
-        stripeGeo.computeVertexNormals();
-        pivot.add(new THREE.Mesh(stripeGeo, accentStripeMat));
-
-        const edges = new THREE.EdgesGeometry(wingGeo, 18);
-        pivot.add(
-          new THREE.LineSegments(
-            edges,
-            new THREE.LineBasicMaterial({ color: '#c9bca8', transparent: true, opacity: 0.45 })
-          )
-        );
-        return pivot;
-      };
-
-      this.leftWingPivot = buildWing(-1);
-      this.rightWingPivot = buildWing(1);
-      this.bodyGroup.add(this.leftWingPivot, this.rightWingPivot);
-      this.leftTipAnchor.position.set(-0.84, 0.18, 0.74);
-      this.rightTipAnchor.position.set(0.84, 0.18, 0.74);
-      this.leftWingPivot.add(this.leftTipAnchor);
-      this.rightWingPivot.add(this.rightTipAnchor);
-    }
-
+    this.bodyGroup.add(this.leftTipAnchor, this.rightTipAnchor);
     this.group.add(this.bodyGroup);
 
     this.leftRibbonGeo = this.createRibbonGeometry();
     this.rightRibbonGeo = this.createRibbonGeometry();
 
     this.leftRibbonMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color('#fff9ee'),
+      color: new THREE.Color(initialTrail.color),
       transparent: true,
-      opacity: 0.36,
+      opacity: 0.4,
       side: THREE.DoubleSide,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
@@ -166,6 +71,69 @@ export class PaperPlaneModel {
       this.leftHistory.push(new THREE.Vector3());
       this.rightHistory.push(new THREE.Vector3());
     }
+
+    this.setPlane(initialPlane);
+  }
+
+  setPlane(spec: PlaneSpec): void {
+    if (this.activeMeshRoot) {
+      this.bodyGroup.remove(this.activeMeshRoot);
+      this.activeMeshRoot = null;
+    }
+
+    const glb = this.assets?.clone(spec.assetName) ?? null;
+    if (glb) {
+      this.activeMeshRoot = glb;
+    } else {
+      this.activeMeshRoot = this.buildFallbackMesh(spec.accent);
+    }
+
+    this.bodyGroup.add(this.activeMeshRoot);
+    const [wx, wy, wz] = spec.wingtipOffset;
+    this.leftTipAnchor.position.set(-wx, wy, wz);
+    this.rightTipAnchor.position.set(wx, wy, wz);
+    this.resetTrails();
+  }
+
+  setTrail(spec: TrailSpec): void {
+    this.trailSpec = spec;
+  }
+
+  private buildFallbackMesh(accentHex: string): THREE.Group {
+    const g = new THREE.Group();
+    const paperMat = new THREE.MeshStandardMaterial({
+      map: this.textures.paperGrain(),
+      color: '#fffcf5',
+      roughness: 0.7,
+      side: THREE.DoubleSide,
+    });
+    const accentMat = new THREE.MeshStandardMaterial({
+      color: accentHex,
+      roughness: 0.5,
+      side: THREE.DoubleSide,
+    });
+
+    const wingGeo = new THREE.BufferGeometry();
+    wingGeo.setAttribute(
+      'position',
+      new THREE.BufferAttribute(
+        new Float32Array([
+          0, 0.02, -1.25, -0.05, 0.02, 0.82, -0.82, 0.12, 0.72,
+          0, 0.02, -1.25, 0.82, 0.12, 0.72, 0.05, 0.02, 0.82,
+          0, 0.02, -1.25, 0, -0.26, 0.65, -0.05, 0.02, 0.82,
+          0, 0.02, -1.25, 0.05, 0.02, 0.82, 0, -0.26, 0.65,
+        ]),
+        3
+      )
+    );
+    wingGeo.computeVertexNormals();
+    const m = new THREE.Mesh(wingGeo, paperMat);
+    m.castShadow = true;
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.45, 4), accentMat);
+    tip.rotation.x = -Math.PI * 0.5;
+    tip.position.set(0, 0.03, -1.02);
+    g.add(m, tip);
+    return g;
   }
 
   private createRibbonGeometry(): THREE.BufferGeometry {
@@ -197,40 +165,24 @@ export class PaperPlaneModel {
     boosting: boolean,
     inThermal: boolean
   ): void {
-    // Subtle aerodynamic wing flex & paper flutter
     const flutter = Math.sin(time * (14 + speed * 0.4)) * (0.008 + (boosting ? 0.015 : 0));
-    const tuck = boosting ? 0.14 : 0;
-    const thermalLiftFlex = inThermal ? 0.08 : 0;
 
-    if (this.blenderPlaneRoot) {
-      // Subtle aerodynamic streamline & buoyancy shimmer on the sculpted GLB plane
-      const targetScaleX = boosting ? 0.91 : inThermal ? 1.04 : 1.0;
+    if (this.activeMeshRoot) {
+      const targetScaleX = boosting ? 0.91 : inThermal ? 1.05 : 1.0;
       const targetScaleZ = boosting ? 1.09 : 1.0;
-      this.blenderPlaneRoot.scale.x = THREE.MathUtils.lerp(
-        this.blenderPlaneRoot.scale.x,
+      this.activeMeshRoot.scale.x = THREE.MathUtils.lerp(
+        this.activeMeshRoot.scale.x,
         targetScaleX,
         Math.min(1, dt * 8)
       );
-      this.blenderPlaneRoot.scale.z = THREE.MathUtils.lerp(
-        this.blenderPlaneRoot.scale.z,
+      this.activeMeshRoot.scale.z = THREE.MathUtils.lerp(
+        this.activeMeshRoot.scale.z,
         targetScaleZ,
         Math.min(1, dt * 8)
       );
-      this.blenderPlaneRoot.rotation.z = flutter * 1.4;
-    } else {
-      this.leftWingPivot.rotation.z = THREE.MathUtils.lerp(
-        this.leftWingPivot.rotation.z,
-        -tuck + thermalLiftFlex + flutter + roll * 0.05,
-        Math.min(1, dt * 10)
-      );
-      this.rightWingPivot.rotation.z = THREE.MathUtils.lerp(
-        this.rightWingPivot.rotation.z,
-        tuck - thermalLiftFlex - flutter + roll * 0.05,
-        Math.min(1, dt * 10)
-      );
+      this.activeMeshRoot.rotation.z = flutter * 1.4 + roll * 0.03;
     }
 
-    // Update world-space ribbon trails
     this.group.updateMatrixWorld(true);
     this.leftTipAnchor.getWorldPosition(this.tempVecA);
     this.rightTipAnchor.getWorldPosition(this.tempVecB);
@@ -250,14 +202,28 @@ export class PaperPlaneModel {
       this.rightHistory[0].copy(this.tempVecB);
     }
 
-    const baseWidth = boosting ? 0.14 : inThermal ? 0.11 : 0.07;
-    const opacity = THREE.MathUtils.clamp((speed - 9) / 24, 0.12, 0.58) * (boosting ? 1.35 : 1);
-    const trailColor = boosting ? '#ffd285' : inThermal ? '#8ef5e4' : '#fff8ec';
+    const baseWidth = boosting ? 0.16 : inThermal ? 0.12 : 0.075;
+    const opacity = THREE.MathUtils.clamp((speed - 9) / 22, 0.16, 0.62) * (boosting ? 1.35 : 1);
 
-    this.leftRibbonMat.opacity = Math.min(0.68, opacity);
-    this.rightRibbonMat.opacity = Math.min(0.68, opacity);
-    this.leftRibbonMat.color.set(trailColor);
-    this.rightRibbonMat.color.set(trailColor);
+    this.leftRibbonMat.opacity = Math.min(0.75, opacity);
+    this.rightRibbonMat.opacity = Math.min(0.75, opacity);
+
+    if (this.trailSpec.isAurora) {
+      const hue = (time * 0.28) % 1;
+      this.tempColor.setHSL(hue, 0.92, 0.68);
+      this.leftRibbonMat.color.copy(this.tempColor);
+      this.tempColor.setHSL((hue + 0.14) % 1, 0.92, 0.68);
+      this.rightRibbonMat.color.copy(this.tempColor);
+    } else if (boosting) {
+      this.leftRibbonMat.color.set('#ffd275').lerp(new THREE.Color(this.trailSpec.color), 0.35);
+      this.rightRibbonMat.color.copy(this.leftRibbonMat.color);
+    } else if (inThermal) {
+      this.leftRibbonMat.color.set('#80f5e6').lerp(new THREE.Color(this.trailSpec.color), 0.4);
+      this.rightRibbonMat.color.copy(this.leftRibbonMat.color);
+    } else {
+      this.leftRibbonMat.color.set(this.trailSpec.color);
+      this.rightRibbonMat.color.set(this.trailSpec.color);
+    }
 
     this.tempUp.set(0, 1, 0).applyQuaternion(this.group.quaternion);
     this.writeRibbonBuffer(this.leftRibbonGeo, this.leftHistory, baseWidth);

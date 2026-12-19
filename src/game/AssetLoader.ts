@@ -3,6 +3,9 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 export type HeroAssetName =
   | 'paper_plane'
+  | 'plane_swallowtail'
+  | 'plane_jet'
+  | 'plane_phoenix'
   | 'cozy_bed'
   | 'brass_desk_lamp'
   | 'alarm_clock'
@@ -15,6 +18,9 @@ export type HeroAssetName =
 
 const ALL_ASSETS: HeroAssetName[] = [
   'paper_plane',
+  'plane_swallowtail',
+  'plane_jet',
+  'plane_phoenix',
   'cozy_bed',
   'brass_desk_lamp',
   'alarm_clock',
@@ -27,7 +33,7 @@ const ALL_ASSETS: HeroAssetName[] = [
 ];
 
 /**
- * Loads all sculpted Headless Blender PBR .glb models from /models/*.glb
+ * Loads all sculpted Headless Blender PBR .glb models from ./models/*.glb
  * and enables soft shadows & balanced PBR IBL environment reflections.
  */
 export class AssetLoader {
@@ -53,7 +59,7 @@ export class AssetLoader {
           });
           this.cache.set(name, root);
         } catch (err) {
-          console.warn(`[AssetLoader] Could not load /models/${name}.glb, using procedural fallback.`, err);
+          console.warn(`[AssetLoader] Could not load models/${name}.glb, using fallback.`, err);
         }
       })
     );

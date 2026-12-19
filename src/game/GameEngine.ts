@@ -12,6 +12,10 @@ import {
   GamePhase,
   HudSnapshot,
   LightingMood,
+  MedalRank,
+  PlaneId,
+  TrailId,
+  UpgradeKey,
   ZONES,
   ZoneId,
 } from './types';
@@ -22,6 +26,8 @@ import { ColorGradeShader, createSkyDomeMaterial, MOOD_PALETTES } from './Shader
 import { PaperPlaneModel } from './PaperPlaneModel';
 import { FlightInput, FlightPhysics } from './FlightPhysics';
 import { WorldBuilder } from './WorldBuilder';
+import { ProgressionStore } from './ProgressionStore';
+import { portalSDK } from './PortalSDK';
 
 interface SparkBurst {
   points: THREE.Points;
@@ -45,6 +51,7 @@ export class GameEngine {
   private assets = new AssetLoader();
   private audio = new AudioEngine();
   private physics = new FlightPhysics();
+  private progression = new ProgressionStore();
   private plane!: PaperPlaneModel;
   private world!: WorldBuilder;
 
@@ -67,6 +74,9 @@ export class GameEngine {
   private nearMissFlash = 0;
   private elapsedSeconds = 0;
   private crashReason = '';
+  private runMedal: MedalRank = 'none';
+  private runBonusStars = 0;
+  private isNewBest = false;
   private zoneBannerText: string | null = null;
   private zoneBannerTimer = 0;
 
@@ -75,6 +85,8 @@ export class GameEngine {
 
   private keys = new Set<string>();
   private mouseNorm = { x: 0, y: 0 };
+  private touchInput: FlightInput = { pitch: 0, turn: 0, boost: false };
+  private userMutedBeforeAd = false;
 
   private camPos = new THREE.Vector3(0, 22, 46);
   private camLook = new THREE.Vector3(0, 17, 20);
@@ -141,13 +153,15 @@ export class GameEngine {
     // 4. Lighting & Custom GLSL Sky Dome
     this.setupLightingAndSky();
 
-    // 5. Bind Input & Resize Listeners
+    // 5. Bind Input, Resize & Tab-Visibility (Portal QA requirement) Listeners
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('mousemove', this.handleMouseMove);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
 
-    // 6. Async preload all 10 Headless Blender sculpted GLB models, then build world
+    // 6. Initialize Portal SDK & preload all 13 Headless Blender GLB models
+    void portalSDK.init();
     void this.initWorldAsync();
   }
 
@@ -184,19 +198,41 @@ export class GameEngine {
     this.world = new WorldBuilder(this.textures, this.assets, this.mood);
     this.scene.add(this.world.root);
 
-    this.plane = new PaperPlaneModel(this.textures, this.assets);
+    this.plane = new PaperPlaneModel(
+      this.textures,
+      this.assets,
+      this.progression.getSelectedPlaneSpec(),
+      this.progression.getSelectedTrailSpec()
+    );
     this.scene.add(this.plane.group);
     this.scene.add(this.plane.trailGroup);
+    this.applyProgressionTuning();
 
     this.physics.reset(ZONES.bedroom.spawnPos, ZONES.bedroom.spawnYaw);
     this.physics.applyToObject(this.plane.group);
 
     this.ready = true;
+    portalSDK.loadingFinished();
     this.onAssetsReady?.();
     this.emitHud();
 
     this.lastFrameTime = performance.now();
     this.loop(this.lastFrameTime);
+  }
+
+  private applyProgressionTuning(): void {
+    const planeSpec = this.progression.getSelectedPlaneSpec();
+    const prog = this.progression.getSnapshot();
+    this.physics.setTuning({
+      speedMult: planeSpec.speedMult * (1 + prog.upgrades.speed * 0.08),
+      liftMult: planeSpec.liftMult * (1 + prog.upgrades.lift * 0.11),
+      agilityMult: planeSpec.agilityMult * (1 + prog.upgrades.speed * 0.05),
+      draftMult: 1 + prog.upgrades.draft * 0.22,
+    });
+    if (this.plane) {
+      this.plane.setPlane(planeSpec);
+      this.plane.setTrail(this.progression.getSelectedTrailSpec());
+    }
   }
 
   // -------------------- Public Controls for React UI --------------------
@@ -212,6 +248,10 @@ export class GameEngine {
     this.nearMissCount = 0;
     this.elapsedSeconds = 0;
     this.crashReason = '';
+    this.runMedal = 'none';
+    this.runBonusStars = 0;
+    this.isNewBest = false;
+    this.applyProgressionTuning();
     this.world.resetCollectibles();
 
     const z = ZONES[startZone];
@@ -224,7 +264,63 @@ export class GameEngine {
     this.snapCameraBehindPlane();
     this.showZoneBanner(`${z.name} — ${z.subtitle}`);
     this.audio.setZone(startZone);
+    portalSDK.gameplayStart();
     this.emitHud();
+  }
+
+  // -------------------- Hangar & Portal SDK Controls --------------------
+
+  selectOrBuyPlane(id: PlaneId): boolean {
+    const ok = this.progression.selectOrBuyPlane(id);
+    if (ok) {
+      this.audio.init();
+      this.audio.playStarSparkle();
+      this.applyProgressionTuning();
+      this.emitHud();
+    }
+    return ok;
+  }
+
+  selectOrBuyTrail(id: TrailId): boolean {
+    const ok = this.progression.selectOrBuyTrail(id);
+    if (ok) {
+      this.audio.init();
+      this.audio.playStarSparkle();
+      this.applyProgressionTuning();
+      this.emitHud();
+    }
+    return ok;
+  }
+
+  buyUpgrade(key: UpgradeKey): boolean {
+    const ok = this.progression.buyUpgrade(key);
+    if (ok) {
+      this.audio.init();
+      this.audio.playRingChime(3, false);
+      this.applyProgressionTuning();
+      this.emitHud();
+    }
+    return ok;
+  }
+
+  async claimRewardedStarBonus(): Promise<boolean> {
+    this.audio.init();
+    this.userMutedBeforeAd = this.audio.isMuted();
+    const granted = await portalSDK.requestRewardedBonus((mute) => {
+      this.audio.setMuted(mute ? true : this.userMutedBeforeAd);
+    });
+    if (granted) {
+      this.progression.addStars(15);
+      this.audio.playRingChime(5, true);
+      this.emitHud();
+    }
+    return granted;
+  }
+
+  setTouchInput(pitch: number, turn: number, boost: boolean): void {
+    this.touchInput.pitch = THREE.MathUtils.clamp(pitch, -1, 1);
+    this.touchInput.turn = THREE.MathUtils.clamp(turn, -1, 1);
+    this.touchInput.boost = boost;
   }
 
   teleportToZone(zone: ZoneId): void {
@@ -256,12 +352,14 @@ export class GameEngine {
     this.physics.applyToObject(this.plane.group);
     this.plane.resetTrails();
     this.snapCameraBehindPlane();
+    portalSDK.gameplayStart();
     this.emitHud();
   }
 
   resume(): void {
     if (this.phase === 'paused') {
       this.phase = 'playing';
+      portalSDK.gameplayStart();
       this.emitHud();
     }
   }
@@ -269,12 +367,14 @@ export class GameEngine {
   pause(): void {
     if (this.phase === 'playing') {
       this.phase = 'paused';
+      portalSDK.gameplayStop();
       this.emitHud();
     }
   }
 
   returnToTitle(): void {
     this.phase = 'title';
+    portalSDK.gameplayStop();
     this.emitHud();
   }
 
@@ -378,24 +478,41 @@ export class GameEngine {
     this.mouseNorm.y = ((e.clientY - rect.top) / rect.height) * 2 - 1;
   };
 
+  private handleVisibilityChange = (): void => {
+    if (document.hidden) {
+      this.userMutedBeforeAd = this.audio.isMuted();
+      this.audio.setMuted(true);
+      if (this.phase === 'playing') {
+        this.pause();
+      }
+    } else {
+      this.audio.setMuted(this.userMutedBeforeAd);
+    }
+  };
+
   private readInput(): FlightInput {
     let pitch = 0;
     let turn = 0;
 
-    // Intuitive arcade flight: W / Up climbs gently OR dives?
-    // Standard approachable web-glider: W / Up = nose down (dive for speed) or nose up?
-    // Let's make Up / W = Climb (pull up) and Down / S = Dive (gain speed) — universally intuitive for casual players!
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) pitch += 1;
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) pitch -= 1;
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) turn -= 1;
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) turn += 1;
+
+    // Blend mobile/tablet touch stick seamlessly
+    if (Math.abs(this.touchInput.pitch) > 0.02) pitch = this.touchInput.pitch;
+    if (Math.abs(this.touchInput.turn) > 0.02) turn = this.touchInput.turn;
 
     if (this.mouseSteer && pitch === 0 && turn === 0) {
       turn = THREE.MathUtils.clamp(this.mouseNorm.x * 1.4, -1, 1);
       pitch = THREE.MathUtils.clamp(-this.mouseNorm.y * 1.4, -1, 1);
     }
 
-    const boost = this.keys.has('Space') || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const boost =
+      this.keys.has('Space') ||
+      this.keys.has('ShiftLeft') ||
+      this.keys.has('ShiftRight') ||
+      this.touchInput.boost;
     return { pitch, turn, boost };
   }
 
@@ -514,6 +631,7 @@ export class GameEngine {
       this.crashReason = events.crashReason;
       this.audio.playPaperCrumple();
       this.spawnSparkBurst(this.physics.position, '#fff1d6', 24);
+      portalSDK.gameplayStop();
       this.emitHud();
       return;
     }
@@ -553,22 +671,33 @@ export class GameEngine {
         this.lastCheckpointYaw = ring.checkpointYaw;
         this.audio.playRingChime(this.combo, !!ring.isGate);
         this.spawnSparkBurst(ring.position, ring.isGate ? '#ff9f43' : '#ffd166', 32);
+        if (ring.isGate) {
+          this.progression.addStars(2);
+          portalSDK.happytime();
+        }
 
-        // Check journey completion
+        // Check journey completion -> award Medal & permanent Star Bank bonus!
         if (this.mode === 'journey' && this.world.rings.every((r) => r.collected)) {
+          const result = this.progression.recordJourneyCompletion(this.elapsedSeconds, this.score);
+          this.runMedal = result.medal;
+          this.runBonusStars = result.bonusStars;
+          this.isNewBest = result.isNewBest;
           this.phase = 'completed';
+          portalSDK.happytime();
+          portalSDK.gameplayStop();
           this.emitHud();
         }
       }
     }
 
-    // Check Origami Star collection
+    // Check Origami Star collection -> adds +1 directly to persistent Hangar Star Bank!
     for (const star of this.world.stars) {
       if (star.collected) continue;
       if (this.physics.position.distanceTo(star.position) < 3.4) {
         star.collected = true;
         star.mesh.visible = false;
         this.score += 150;
+        this.progression.addStars(1);
         this.physics.boostEnergy = Math.min(100, this.physics.boostEnergy + 28);
         this.audio.playStarSparkle();
         this.spawnSparkBurst(star.position, '#ffe066', 24);
@@ -782,6 +911,10 @@ export class GameEngine {
       nextRingPitch,
       elapsedSeconds: this.elapsedSeconds,
       crashReason: this.crashReason,
+      runMedal: this.runMedal,
+      runBonusStars: this.runBonusStars,
+      isNewBest: this.isNewBest,
+      progression: this.progression.getSnapshot(),
     });
   }
 
@@ -792,6 +925,8 @@ export class GameEngine {
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('mousemove', this.handleMouseMove);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    portalSDK.gameplayStop();
     this.audio.dispose();
     this.textures.dispose();
     this.renderer.dispose();

@@ -4,6 +4,8 @@ import { GameMode, HudSnapshot, LightingMood, ZONES, ZoneId } from './game/types
 import { HUD } from './components/HUD';
 import { StartOverlay } from './components/StartOverlay';
 import { PauseOverlay } from './components/PauseOverlay';
+import { HangarModal } from './components/HangarModal';
+import { TouchControls } from './components/TouchControls';
 
 const INITIAL_HUD: HudSnapshot = {
   phase: 'title',
@@ -34,13 +36,35 @@ const INITIAL_HUD: HudSnapshot = {
   nextRingPitch: null,
   elapsedSeconds: 0,
   crashReason: '',
+  runMedal: 'none',
+  runBonusStars: 0,
+  isNewBest: false,
+  progression: {
+    starBank: 5,
+    unlockedPlanes: ['classic'],
+    selectedPlane: 'classic',
+    unlockedTrails: ['ivory'],
+    selectedTrail: 'ivory',
+    upgrades: { lift: 0, draft: 0, speed: 0 },
+    bestScore: 0,
+    bestTimeSeconds: null,
+    bestMedal: 'none',
+    completedRuns: 0,
+  },
 };
+
+function detectTouchDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  return 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+}
 
 export const App: React.FC = () => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [ready, setReady] = useState(false);
+  const [hangarOpen, setHangarOpen] = useState(false);
+  const [touchEnabled, setTouchEnabled] = useState<boolean>(() => detectTouchDevice());
 
   useEffect(() => {
     if (!mountRef.current) return;
@@ -57,6 +81,7 @@ export const App: React.FC = () => {
   }, []);
 
   const handleStart = (mode: GameMode, zone: ZoneId) => {
+    setHangarOpen(false);
     engineRef.current?.startGame(mode, zone);
   };
 
@@ -68,35 +93,63 @@ export const App: React.FC = () => {
     <div className="app-root">
       <div ref={mountRef} className="canvas-mount" />
 
-      {hud.phase === 'title' && (
+      {hud.phase === 'title' && !hangarOpen && (
         <StartOverlay
           ready={ready}
           mood={hud.mood}
+          progression={hud.progression}
           onChangeMood={handleMood}
           onStart={handleStart}
+          onOpenHangar={() => setHangarOpen(true)}
         />
       )}
 
       {hud.phase === 'playing' && (
-        <HUD
-          hud={hud}
-          onPause={() => engineRef.current?.pause()}
-          onRespawn={() => engineRef.current?.respawnAtCheckpoint()}
-          onCycleCamera={() => engineRef.current?.cycleCameraMode()}
-          onToggleMute={() => engineRef.current?.toggleMute()}
-          onToggleMouse={() => engineRef.current?.toggleMouseSteer()}
-          onChangeMood={handleMood}
-          onTeleportZone={(z) => engineRef.current?.teleportToZone(z)}
-        />
+        <>
+          <HUD
+            hud={hud}
+            touchEnabled={touchEnabled}
+            onPause={() => engineRef.current?.pause()}
+            onRespawn={() => engineRef.current?.respawnAtCheckpoint()}
+            onCycleCamera={() => engineRef.current?.cycleCameraMode()}
+            onToggleMute={() => engineRef.current?.toggleMute()}
+            onToggleMouse={() => engineRef.current?.toggleMouseSteer()}
+            onToggleTouch={() => setTouchEnabled((v) => !v)}
+            onChangeMood={handleMood}
+            onTeleportZone={(z) => engineRef.current?.teleportToZone(z)}
+          />
+          {touchEnabled && (
+            <TouchControls
+              onChange={(pitch, turn, boost) =>
+                engineRef.current?.setTouchInput(pitch, turn, boost)
+              }
+            />
+          )}
+        </>
       )}
 
-      {(hud.phase === 'paused' || hud.phase === 'crashed' || hud.phase === 'completed') && (
-        <PauseOverlay
-          hud={hud}
-          onResume={() => engineRef.current?.resume()}
-          onRespawn={() => engineRef.current?.respawnAtCheckpoint()}
-          onRestart={() => engineRef.current?.startGame(hud.mode, 'bedroom')}
-          onTitle={() => engineRef.current?.returnToTitle()}
+      {(hud.phase === 'paused' || hud.phase === 'crashed' || hud.phase === 'completed') &&
+        !hangarOpen && (
+          <PauseOverlay
+            hud={hud}
+            onResume={() => engineRef.current?.resume()}
+            onRespawn={() => engineRef.current?.respawnAtCheckpoint()}
+            onRestart={() => engineRef.current?.startGame(hud.mode, 'bedroom')}
+            onTitle={() => engineRef.current?.returnToTitle()}
+            onOpenHangar={() => setHangarOpen(true)}
+          />
+        )}
+
+      {hangarOpen && (
+        <HangarModal
+          progression={hud.progression}
+          onClose={() => setHangarOpen(false)}
+          onSelectOrBuyPlane={(id) => engineRef.current?.selectOrBuyPlane(id)}
+          onSelectOrBuyTrail={(id) => engineRef.current?.selectOrBuyTrail(id)}
+          onBuyUpgrade={(key) => engineRef.current?.buyUpgrade(key)}
+          onClaimRewardedBonus={async () =>
+            (await engineRef.current?.claimRewardedStarBonus()) ?? false
+          }
         />
       )}
     </div>

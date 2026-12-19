@@ -899,8 +899,196 @@ def build_monorail_car():
     export_all_as_glb("monorail_car.glb", "MonorailCarRoot")
 
 
+# ---------------------------------------------------------------------------
+# 11. EMERALD SWALLOWTAIL GLIDER (Wide swept gull-wings + twin forked tail)
+# ---------------------------------------------------------------------------
+def build_plane_swallowtail():
+    clear_scene()
+    emerald = make_material("EmeraldPaper", (0.14, 0.56, 0.44, 1.0), roughness=0.52, coat=0.18)
+    cream = make_material("CreamUnder", (0.95, 0.91, 0.82, 1.0), roughness=0.72)
+    gold = make_material("SwallowGold", (0.94, 0.72, 0.24, 1.0), roughness=0.25, metallic=0.75)
+
+    # Broad soaring gull-wings + dramatic swallowtail back notch
+    verts = [
+        (0.0, 1.18, 0.04),      # 0: sleek nose (+Y)
+        (0.0, -0.45, -0.22),    # 1: keel belly
+        (-0.08, -0.42, 0.03),   # 2: inner back notch left
+        (0.08, -0.42, 0.03),    # 3: inner back notch right
+        (-0.46, 0.16, 0.12),    # 4: mid-wing gull rise left
+        (0.46, 0.16, 0.12),     # 5: mid-wing gull rise right
+        (-1.18, -0.34, 0.06),   # 6: wide soaring wingtip left
+        (1.18, -0.34, 0.06),    # 7: wide soaring wingtip right
+        (-0.38, -0.96, 0.14),   # 8: swallowtail fin tip left
+        (0.38, -0.96, 0.14),    # 9: swallowtail fin tip right
+        (-0.76, -0.58, 0.05),   # 10: outer trailing edge left
+        (0.76, -0.58, 0.05),    # 11: outer trailing edge right
+    ]
+    faces = [
+        (0, 2, 1), (0, 1, 3),
+        (0, 4, 2), (0, 3, 5),
+        (4, 10, 2), (3, 11, 5),
+        (0, 6, 4), (0, 5, 7),
+        (4, 6, 10), (5, 11, 7),
+        (2, 10, 8), (3, 9, 11),
+    ]
+    body = create_mesh_obj("SwallowtailBody", verts, faces, emerald, smooth=False)
+    add_solidify(body, thickness=0.026)
+    add_bevel(body, width=0.006, segments=2)
+
+    # Cream belly fold
+    belly_v = [(0.0, 1.12, 0.01), (-0.28, -0.45, -0.02), (0.0, -0.46, -0.18), (0.28, -0.45, -0.02)]
+    belly_f = [(0, 1, 2), (0, 2, 3)]
+    belly = create_mesh_obj("SwallowBelly", belly_v, belly_f, cream, smooth=False)
+    add_solidify(belly, thickness=0.016)
+
+    # Gold trim ribbons along leading gull-wing edges
+    for side, nm in [(-1, "GoldTrimL"), (1, "GoldTrimR")]:
+        tv = [
+            (0.0, 1.20, 0.06),
+            (side * 0.46, 0.18, 0.15),
+            (side * 1.16, -0.33, 0.09),
+            (side * 0.96, -0.38, 0.085),
+            (side * 0.42, 0.08, 0.135),
+        ]
+        tf = [(0, 1, 4), (1, 2, 3, 4)] if side == 1 else [(0, 4, 1), (1, 4, 3, 2)]
+        trim = create_mesh_obj(nm, tv, tf, gold, smooth=False)
+        add_solidify(trim, thickness=0.012)
+
+    export_all_as_glb("plane_swallowtail.glb", "SwallowtailRoot")
+
+
+# ---------------------------------------------------------------------------
+# 12. CRIMSON DELTA JET (Supersonic dart + twin canted tail stabilizers)
+# ---------------------------------------------------------------------------
+def build_plane_jet():
+    clear_scene()
+    crimson = make_material("CrimsonPaper", (0.82, 0.18, 0.18, 1.0), roughness=0.38, coat=0.35)
+    titanium = make_material("BrushedTitanium", (0.84, 0.87, 0.91, 1.0), roughness=0.22, metallic=0.82)
+    charcoal = make_material("JetCharcoal", (0.16, 0.19, 0.24, 1.0), roughness=0.45, metallic=0.35)
+
+    # Needle-sharp swept delta body
+    verts = [
+        (0.0, 1.48, 0.03),      # 0: supersonic needle nose
+        (0.0, -0.82, -0.20),    # 1: sleek belly keel
+        (-0.08, -0.88, 0.05),   # 2: dorsal spine back left
+        (0.08, -0.88, 0.05),    # 3: dorsal spine back right
+        (-0.24, 0.25, 0.06),    # 4: canard shoulder left
+        (0.24, 0.25, 0.06),     # 5: canard shoulder right
+        (-0.78, -0.84, 0.03),   # 6: sharp delta wingtip left
+        (0.78, -0.84, 0.03),    # 7: sharp delta wingtip right
+        (-0.44, -0.86, 0.04),   # 8: inner trailing edge left
+        (0.44, -0.86, 0.04),    # 9: inner trailing edge right
+    ]
+    faces = [
+        (0, 2, 1), (0, 1, 3),
+        (0, 4, 2), (0, 3, 5),
+        (4, 8, 2), (3, 9, 5),
+        (0, 6, 4), (0, 5, 7),
+        (4, 6, 8), (5, 9, 7),
+    ]
+    jet = create_mesh_obj("DeltaJetHull", verts, faces, crimson, smooth=False)
+    add_solidify(jet, thickness=0.025)
+    add_bevel(jet, width=0.006, segments=2)
+
+    # Twin canted vertical tail stabilizers (folded origami fighter fins!)
+    for side, nm in [(-1, "TailFinL"), (1, "TailFinR")]:
+        fv = [
+            (side * 0.24, -0.22, 0.06),
+            (side * 0.28, -0.86, 0.06),
+            (side * 0.44, -0.92, 0.38),
+            (side * 0.36, -0.58, 0.34),
+        ]
+        ff = [(0, 1, 2, 3)] if side == 1 else [(0, 3, 2, 1)]
+        fin = create_mesh_obj(nm, fv, ff, charcoal, smooth=False)
+        add_solidify(fin, thickness=0.018)
+
+    # Metallic titanium dorsal canopy & speed stripes
+    canopy_v = [
+        (0.0, 1.38, 0.06),
+        (-0.11, 0.45, 0.14),
+        (0.11, 0.45, 0.14),
+        (0.0, -0.35, 0.08),
+    ]
+    canopy_f = [(0, 1, 2), (1, 3, 2)]
+    canopy = create_mesh_obj("JetCanopy", canopy_v, canopy_f, titanium, smooth=False)
+    add_solidify(canopy, thickness=0.014)
+
+    export_all_as_glb("plane_jet.glb", "DeltaJetRoot")
+
+
+# ---------------------------------------------------------------------------
+# 13. GILDED PHOENIX (Royal obsidian-navy + 24k metallic gold inlaid wings)
+# ---------------------------------------------------------------------------
+def build_plane_phoenix():
+    clear_scene()
+    obsidian = make_material("RoyalNavyPaper", (0.11, 0.15, 0.28, 1.0), roughness=0.40, coat=0.45)
+    gold = make_material("GoldFoil24k", (0.97, 0.75, 0.22, 1.0), roughness=0.18, metallic=0.92, coat=0.35)
+    amber_glow = make_material(
+        "PhoenixEmber",
+        (1.0, 0.78, 0.32, 1.0),
+        roughness=0.15,
+        emission=(1.0, 0.68, 0.20, 1.0),
+        emission_strength=2.2,
+    )
+
+    # Ornate feathered-fold origami silhouette
+    verts = [
+        (0.0, 1.36, 0.05),      # 0: royal crest nose
+        (0.0, -0.68, -0.24),    # 1: deep keel
+        (-0.06, -0.76, 0.04),   # 2: center tail left
+        (0.06, -0.76, 0.04),    # 3: center tail right
+        (-0.42, 0.22, 0.11),    # 4: inner sweep left
+        (0.42, 0.22, 0.11),     # 5: inner sweep right
+        (-1.05, -0.18, 0.16),   # 6: primary outer wingtip left
+        (1.05, -0.18, 0.16),    # 7: primary outer wingtip right
+        (-0.84, -0.66, 0.12),   # 8: secondary feather tip left
+        (0.84, -0.66, 0.12),    # 9: secondary feather tip right
+        (-0.36, -0.96, 0.18),   # 10: royal tail plume left
+        (0.36, -0.96, 0.18),    # 11: royal tail plume right
+    ]
+    faces = [
+        (0, 2, 1), (0, 1, 3),
+        (0, 4, 2), (0, 3, 5),
+        (0, 6, 4), (0, 5, 7),
+        (4, 6, 8), (5, 9, 7),
+        (4, 8, 2), (3, 9, 5),
+        (2, 8, 10), (3, 11, 9),
+    ]
+    body = create_mesh_obj("PhoenixBody", verts, faces, obsidian, smooth=False)
+    add_solidify(body, thickness=0.026)
+    add_bevel(body, width=0.007, segments=2)
+
+    # Gleaming 24k metallic gold wingtip inlays & crown spine
+    for side, nm in [(-1, "PhoenixGoldL"), (1, "PhoenixGoldR")]:
+        gv = [
+            (side * 0.44, 0.22, 0.135),
+            (side * 1.07, -0.18, 0.185),
+            (side * 0.85, -0.66, 0.145),
+            (side * 0.60, -0.30, 0.145),
+        ]
+        gf = [(0, 1, 2, 3)] if side == 1 else [(0, 3, 2, 1)]
+        g = create_mesh_obj(nm, gv, gf, gold, smooth=False)
+        add_solidify(g, thickness=0.015)
+
+    # Luminous amber spine crest
+    crest_v = [
+        (0.0, 1.38, 0.08),
+        (-0.07, 0.25, 0.13),
+        (0.07, 0.25, 0.13),
+        (0.0, -0.72, 0.09),
+    ]
+    crest_f = [(0, 1, 2), (1, 3, 2)]
+    crest = create_mesh_obj("PhoenixCrest", crest_v, crest_f, amber_glow, smooth=False)
+    add_solidify(crest, thickness=0.014)
+
+    export_all_as_glb("plane_phoenix.glb", "PhoenixRoot")
+
+
 if __name__ == "__main__":
     build_paper_plane()
+    build_plane_swallowtail()
+    build_plane_jet()
+    build_plane_phoenix()
     build_cozy_bed()
     build_brass_desk_lamp()
     build_alarm_clock()
@@ -910,4 +1098,4 @@ if __name__ == "__main__":
     build_art_deco_tower()
     build_clock_tower()
     build_monorail_car()
-    print("[Blender Pipeline] All 10 hero GLB assets built successfully!")
+    print("[Blender Pipeline] All 13 hero GLB assets built successfully!")

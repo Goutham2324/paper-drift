@@ -16,12 +16,15 @@ export interface FlightStepEvents {
   boostStarted: boolean;
 }
 
+export interface FlightTuning {
+  speedMult: number;
+  liftMult: number;
+  agilityMult: number;
+  draftMult: number;
+}
+
 /**
- * Tactile, energy-conserving glider aerodynamics:
- * - Diving converts potential energy into thrilling airspeed
- * - Pulling up converts airspeed into graceful lift
- * - Gentle stall protection & self-leveling roll so flight feels joyful right away
- * - Thermals lift the plane; desk fans propel it along wind tunnels
+ * Tactile, energy-conserving glider aerodynamics with Hangar plane & upgrade tuning.
  */
 export class FlightPhysics {
   readonly position = new THREE.Vector3(0, 18.5, 38);
@@ -34,6 +37,17 @@ export class FlightPhysics {
   speed = 18.5;
   boostEnergy = 100;
   isBoosting = false;
+
+  private tuning: FlightTuning = {
+    speedMult: 1,
+    liftMult: 1,
+    agilityMult: 1,
+    draftMult: 1,
+  };
+
+  setTuning(tuning: FlightTuning): void {
+    this.tuning = { ...tuning };
+  }
 
   private nearMissCooldown = 0;
   private wasBoosting = false;
@@ -105,18 +119,16 @@ export class FlightPhysics {
     this.nearMissCooldown = Math.max(0, this.nearMissCooldown - clampedDt);
 
     // 1. Turning & graceful banking roll
-    const turnRate = 1.58;
+    const turnRate = 1.58 * this.tuning.agilityMult;
     const targetRoll = -input.turn * 0.78;
-    this.roll = THREE.MathUtils.lerp(this.roll, targetRoll, Math.min(1, clampedDt * 6.5));
-    // Banking naturally turns the glider
+    this.roll = THREE.MathUtils.lerp(this.roll, targetRoll, Math.min(1, clampedDt * 6.8));
     this.yaw += (-input.turn * turnRate + this.roll * 0.42) * clampedDt;
 
     // 2. Pitch control with gentle trim back toward level glide
-    const pitchRate = 1.38;
+    const pitchRate = 1.38 * (0.9 + 0.1 * this.tuning.agilityMult);
     if (Math.abs(input.pitch) > 0.02) {
       this.pitch += input.pitch * pitchRate * clampedDt;
     } else {
-      // Gentle stable glide trim (-0.045 rad slight downward glide)
       this.pitch = THREE.MathUtils.lerp(this.pitch, -0.045, Math.min(1, clampedDt * 1.1));
     }
     this.pitch = THREE.MathUtils.clamp(this.pitch, -0.82, 0.72);
@@ -130,35 +142,34 @@ export class FlightPhysics {
     this.wasBoosting = canBoost;
 
     if (canBoost) {
-      this.boostEnergy = Math.max(0, this.boostEnergy - 32 * clampedDt);
-      this.speed += 18 * clampedDt;
+      const drain = 32 / this.tuning.draftMult;
+      this.boostEnergy = Math.max(0, this.boostEnergy - drain * clampedDt);
+      this.speed += 18.5 * this.tuning.speedMult * clampedDt;
     } else {
-      // Recharges naturally, faster when diving!
       const diveBonus = this.pitch < -0.15 ? 12 : 0;
-      this.boostEnergy = Math.min(100, this.boostEnergy + (14 + diveBonus) * clampedDt);
+      this.boostEnergy = Math.min(
+        100,
+        this.boostEnergy + (14 + diveBonus) * this.tuning.draftMult * clampedDt
+      );
     }
 
     // 4. Energy-conserving glider aerodynamics
-    // Diving accelerates; climbing decelerates
     const gravityAccel = -Math.sin(this.pitch) * 19.5;
-    // Quadratic drag pulls toward natural cruise speed (~18.5 m/s)
-    const targetCruise = canBoost ? 31 : 19.5;
+    const targetCruise = (canBoost ? 31 : 19.5) * this.tuning.speedMult;
     const drag = (this.speed - targetCruise) * 0.52;
     this.speed += (gravityAccel - drag) * clampedDt;
 
-    // Soft stall protection: if airspeed gets low while pitched up, gently lower nose
     if (this.speed < 12.2 && this.pitch > 0.05) {
       this.pitch = THREE.MathUtils.lerp(this.pitch, -0.15, Math.min(1, clampedDt * 2.8));
     }
-    this.speed = THREE.MathUtils.clamp(this.speed, 10.5, 42);
+    this.speed = THREE.MathUtils.clamp(this.speed, 10.5, 44 * this.tuning.speedMult);
 
-    // Compute primary glide velocity
     this.computeForward();
     this.velocity.copy(this.forward).multiplyScalar(this.speed);
 
-    // Subtle realistic paper glide sink rate (light as a feather!)
+    // Subtle paper glide sink rate reduced by Wing Lift rating & upgrades
     const liftRatio = THREE.MathUtils.clamp((this.speed - 10) / 14, 0, 1);
-    const naturalSink = THREE.MathUtils.lerp(2.2, 0.52, liftRatio);
+    const naturalSink = THREE.MathUtils.lerp(2.15, 0.48, liftRatio) / this.tuning.liftMult;
     this.velocity.y -= naturalSink;
 
     // 5. Thermal updraft columns (radiators, coffee steam, fountain, AC vents)
@@ -172,9 +183,9 @@ export class FlightPhysics {
 
       if (inHeight && distSq < thermal.radius * thermal.radius) {
         const radialFalloff = 1 - Math.sqrt(distSq) / thermal.radius;
-        const lift = thermal.strength * (0.45 + 0.55 * radialFalloff);
+        const lift = thermal.strength * this.tuning.liftMult * (0.45 + 0.55 * radialFalloff);
         this.velocity.y += lift;
-        this.speed = Math.min(34, this.speed + 4.5 * clampedDt);
+        this.speed = Math.min(35 * this.tuning.speedMult, this.speed + 4.5 * clampedDt);
         this.boostEnergy = Math.min(100, this.boostEnergy + 24 * clampedDt);
         events.inThermal = true;
       }

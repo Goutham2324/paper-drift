@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Camera,
   Compass,
+  Gamepad2,
   MousePointer2,
   Pause,
   RotateCcw,
@@ -12,27 +13,32 @@ import {
   VolumeX,
   Wind,
   Sparkles,
+  Star,
 } from 'lucide-react';
 import { HudSnapshot, LightingMood, ZoneId } from '../game/types';
 
 interface HUDProps {
   hud: HudSnapshot;
+  touchEnabled: boolean;
   onPause: () => void;
   onRespawn: () => void;
   onCycleCamera: () => void;
   onToggleMute: () => void;
   onToggleMouse: () => void;
+  onToggleTouch: () => void;
   onChangeMood: (mood: LightingMood) => void;
   onTeleportZone: (zone: ZoneId) => void;
 }
 
 export const HUD: React.FC<HUDProps> = ({
   hud,
+  touchEnabled,
   onPause,
   onRespawn,
   onCycleCamera,
   onToggleMute,
   onToggleMouse,
+  onToggleTouch,
   onChangeMood,
   onTeleportZone,
 }) => {
@@ -60,6 +66,10 @@ export const HUD: React.FC<HUDProps> = ({
             </span>
             <span>
               STARS <strong>{hud.starsCollected}/{hud.totalStars}</strong>
+            </span>
+            <span style={{ color: 'var(--gold)' }}>
+              <Star size={11} fill="currentColor" style={{ display: 'inline', marginRight: 2 }} />
+              <strong>{hud.progression.starBank}</strong>
             </span>
             <span>
               PTS <strong>{hud.score}</strong>
@@ -117,6 +127,13 @@ export const HUD: React.FC<HUDProps> = ({
           <button className="icon-btn" onClick={onCycleCamera} title="Cycle Camera (C)">
             <Camera size={14} />
             {camLabel}
+          </button>
+          <button
+            className={`icon-btn ${touchEnabled ? 'active' : ''}`}
+            onClick={onToggleTouch}
+            title="Toggle On-Screen Touch Flight Stick"
+          >
+            <Gamepad2 size={14} />
           </button>
           <button
             className={`icon-btn ${hud.mouseSteer ? 'active' : ''}`}

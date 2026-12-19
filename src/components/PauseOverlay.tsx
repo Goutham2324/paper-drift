@@ -1,5 +1,5 @@
 import React from 'react';
-import { Home, Play, RotateCcw, Trophy } from 'lucide-react';
+import { Award, Home, Play, RotateCcw, Star, Trophy, Wrench } from 'lucide-react';
 import { HudSnapshot } from '../game/types';
 
 interface PauseOverlayProps {
@@ -8,6 +8,7 @@ interface PauseOverlayProps {
   onRespawn: () => void;
   onRestart: () => void;
   onTitle: () => void;
+  onOpenHangar: () => void;
 }
 
 export const PauseOverlay: React.FC<PauseOverlayProps> = ({
@@ -16,6 +17,7 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
   onRespawn,
   onRestart,
   onTitle,
+  onOpenHangar,
 }) => {
   const isCrashed = hud.phase === 'crashed';
   const isCompleted = hud.phase === 'completed';
@@ -29,8 +31,22 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
     <div className="overlay-backdrop">
       <div className="glass-card modal-card">
         {isCompleted && (
-          <div style={{ display: 'flex', justifyContent: 'center', color: 'var(--gold)' }}>
-            <Trophy size={38} />
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+            <div style={{ color: 'var(--gold)' }}>
+              <Trophy size={38} />
+            </div>
+            {hud.runMedal !== 'none' && (
+              <div className={`medal-chip large ${hud.runMedal} mono`}>
+                <Award size={15} />
+                {hud.runMedal.toUpperCase()} MEDAL
+                {hud.isNewBest && ' · NEW BEST!'}
+              </div>
+            )}
+            {hud.runBonusStars > 0 && (
+              <div className="mono" style={{ fontSize: 13, color: 'var(--gold)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <Star size={14} fill="currentColor" /> +{hud.runBonusStars} Hangar Stars Earned!
+              </div>
+            )}
           </div>
         )}
 
@@ -90,6 +106,11 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
               Resume Flight
             </button>
           )}
+
+          <button className="secondary-btn" onClick={onOpenHangar}>
+            <Wrench size={15} />
+            Hangar &amp; Upgrades ({hud.progression.starBank} ★)
+          </button>
 
           {!isCompleted && (
             <button className="secondary-btn" onClick={onRestart}>

@@ -543,3 +543,445 @@ body,
   gap: 10px;
   margin-top: 4px;
 }
+
+.start-actions-row {
+  display: flex;
+  gap: 10px;
+}
+
+.star-bank-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(255, 209, 102, 0.16);
+  border: 1px solid rgba(255, 209, 102, 0.45);
+  color: var(--gold);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.medal-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.medal-chip.large {
+  padding: 6px 14px;
+  font-size: 12px;
+}
+
+.medal-chip.gold {
+  background: rgba(255, 209, 102, 0.22);
+  border: 1px solid rgba(255, 209, 102, 0.65);
+  color: #ffe082;
+}
+
+.medal-chip.silver {
+  background: rgba(208, 220, 232, 0.2);
+  border: 1px solid rgba(208, 220, 232, 0.55);
+  color: #e2eaf2;
+}
+
+.medal-chip.bronze {
+  background: rgba(217, 134, 82, 0.22);
+  border: 1px solid rgba(217, 134, 82, 0.55);
+  color: #f3b384;
+}
+
+/* ---------------- Hangar Shop Modal ---------------- */
+.hangar-card {
+  width: min(860px, 95vw);
+  max-height: 90vh;
+  padding: 24px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.hangar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.reward-btn {
+  appearance: none;
+  border: 1px solid rgba(110, 231, 216, 0.5);
+  background: rgba(110, 231, 216, 0.16);
+  color: #b8fff6;
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 140ms ease;
+}
+
+.reward-btn:hover:not(:disabled) {
+  background: rgba(110, 231, 216, 0.28);
+}
+
+.reward-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.reward-toast {
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(255, 209, 102, 0.16);
+  border: 1px solid rgba(255, 209, 102, 0.4);
+  color: var(--gold);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.hangar-scroll {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-right: 4px;
+}
+
+.hangar-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.planes-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+
+.plane-card {
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 244, 224, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.plane-card.selected {
+  background: rgba(255, 209, 102, 0.08);
+}
+
+.plane-card-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.plane-swatch {
+  width: 14px;
+  height: 36px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+.plane-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--cream);
+}
+
+.plane-tagline {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.35;
+  margin-top: 2px;
+}
+
+.plane-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.stat-bar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stat-bar-label {
+  font-size: 11px;
+  color: var(--muted);
+  width: 52px;
+}
+
+.stat-pips {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
+
+.stat-pip {
+  height: 5px;
+  border-radius: 999px;
+}
+
+.hangar-action-btn {
+  appearance: none;
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid transparent;
+  transition: all 140ms ease;
+}
+
+.hangar-action-btn.equipped {
+  background: rgba(110, 231, 216, 0.15);
+  border-color: rgba(110, 231, 216, 0.45);
+  color: var(--teal);
+  cursor: default;
+}
+
+.hangar-action-btn.equip {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 244, 224, 0.2);
+  color: var(--cream);
+}
+
+.hangar-action-btn.equip:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.hangar-action-btn.buy {
+  background: linear-gradient(135deg, #f38452, #ffd166);
+  color: #1a1510;
+}
+
+.hangar-action-btn.buy:hover {
+  filter: brightness(1.07);
+}
+
+.hangar-action-btn.locked {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.1);
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.trails-row {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+}
+
+.trail-chip {
+  appearance: none;
+  padding: 10px 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 244, 224, 0.14);
+  color: var(--cream);
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  transition: all 140ms ease;
+}
+
+.trail-chip.selected {
+  background: rgba(255, 209, 102, 0.15);
+  border-color: rgba(255, 209, 102, 0.6);
+}
+
+.trail-chip:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.trail-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  box-shadow: 0 0 12px rgba(255, 255, 255, 0.35);
+}
+
+.trail-name {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.trail-price {
+  font-size: 10px;
+  color: var(--gold);
+}
+
+.upgrades-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.upgrade-card {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 244, 224, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.upgrade-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.upgrade-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: rgba(255, 209, 102, 0.14);
+  color: var(--gold);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.upgrade-pips {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.upgrade-pip {
+  flex: 1;
+  height: 5px;
+  border-radius: 999px;
+}
+
+/* ---------------- Mobile / Touch Flight Controls ---------------- */
+.touch-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 15;
+}
+
+.touch-stick-base {
+  position: absolute;
+  left: 26px;
+  bottom: 92px;
+  width: 128px;
+  height: 128px;
+  border-radius: 999px;
+  background: rgba(14, 19, 27, 0.42);
+  border: 1px solid rgba(255, 244, 224, 0.25);
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+  touch-action: none;
+  display: grid;
+  place-items: center;
+}
+
+.touch-stick-ring {
+  position: absolute;
+  width: 72px;
+  height: 72px;
+  border-radius: 999px;
+  border: 1px dashed rgba(255, 244, 224, 0.2);
+}
+
+.touch-stick-knob {
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 35% 35%, #ffe6a8, #f07154);
+  box-shadow: 0 6px 20px rgba(240, 113, 84, 0.45);
+  pointer-events: none;
+}
+
+.touch-hint {
+  position: absolute;
+  bottom: 8px;
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  color: rgba(255, 244, 224, 0.55);
+  pointer-events: none;
+}
+
+.touch-boost-btn {
+  position: absolute;
+  right: 28px;
+  bottom: 102px;
+  width: 96px;
+  height: 96px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 209, 102, 0.65);
+  background: rgba(14, 19, 27, 0.52);
+  backdrop-filter: blur(10px);
+  color: var(--gold);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: pointer;
+  transition: transform 90ms ease, background 90ms ease;
+}
+
+.touch-boost-btn.active {
+  transform: scale(0.93);
+  background: linear-gradient(135deg, rgba(243, 132, 82, 0.85), rgba(255, 209, 102, 0.85));
+  color: #1a1510;
+}
+
+@media (max-width: 720px) {
+  .planes-grid,
+  .upgrades-grid {
+    grid-template-columns: 1fr;
+  }
+  .trails-row {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .hud-zone-card {
+    min-width: 0;
+    padding: 8px 12px;
+  }
+  .hud-zone-title {
+    font-size: 18px;
+  }
+  .zone-warp-bar {
+    display: none;
+  }
+}
