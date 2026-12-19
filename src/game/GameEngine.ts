@@ -1,0 +1,802 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+
+import {
+  CameraMode,
+  GameMode,
+  GamePhase,
+  HudSnapshot,
+  LightingMood,
+  ZONES,
+  ZoneId,
+} from './types';
+import { ProceduralTextures } from './ProceduralTextures';
+import { AssetLoader } from './AssetLoader';
+import { AudioEngine } from './AudioEngine';
+import { ColorGradeShader, createSkyDomeMaterial, MOOD_PALETTES } from './Shaders';
+import { PaperPlaneModel } from './PaperPlaneModel';
+import { FlightInput, FlightPhysics } from './FlightPhysics';
+import { WorldBuilder } from './WorldBuilder';
+
+interface SparkBurst {
+  points: THREE.Points;
+  velocities: Float32Array;
+  age: number;
+  maxAge: number;
+}
+
+export class GameEngine {
+  private container: HTMLElement;
+  private onHudUpdate: (snapshot: HudSnapshot) => void;
+  private onAssetsReady?: () => void;
+
+  private renderer: THREE.WebGLRenderer;
+  private composer: EffectComposer;
+  private bloomPass: UnrealBloomPass;
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+
+  private textures = new ProceduralTextures();
+  private assets = new AssetLoader();
+  private audio = new AudioEngine();
+  private physics = new FlightPhysics();
+  private plane!: PaperPlaneModel;
+  private world!: WorldBuilder;
+
+  private skyMat!: THREE.ShaderMaterial;
+  private sunLight!: THREE.DirectionalLight;
+  private hemiLight!: THREE.HemisphereLight;
+  private fog!: THREE.FogExp2;
+
+  private phase: GamePhase = 'title';
+  private mode: GameMode = 'journey';
+  private mood: LightingMood = 'golden';
+  private cameraMode: CameraMode = 'chase';
+  private currentZone: ZoneId = 'bedroom';
+  private mouseSteer = false;
+
+  private score = 0;
+  private combo = 0;
+  private comboTimer = 0;
+  private nearMissCount = 0;
+  private nearMissFlash = 0;
+  private elapsedSeconds = 0;
+  private crashReason = '';
+  private zoneBannerText: string | null = null;
+  private zoneBannerTimer = 0;
+
+  private lastCheckpointPos: [number, number, number] = [...ZONES.bedroom.spawnPos];
+  private lastCheckpointYaw = 0;
+
+  private keys = new Set<string>();
+  private mouseNorm = { x: 0, y: 0 };
+
+  private camPos = new THREE.Vector3(0, 22, 46);
+  private camLook = new THREE.Vector3(0, 17, 20);
+  private sparkBursts: SparkBurst[] = [];
+
+  private rafId = 0;
+  private lastFrameTime = 0;
+  private clockTime = 0;
+  private hudEmitAccum = 0;
+  private disposed = false;
+  private ready = false;
+
+  constructor(
+    container: HTMLElement,
+    onHudUpdate: (snapshot: HudSnapshot) => void,
+    onAssetsReady?: () => void
+  ) {
+    this.container = container;
+    this.onHudUpdate = onHudUpdate;
+    this.onAssetsReady = onAssetsReady;
+
+    // 1. WebGLRenderer with ACES Filmic tone mapping & soft shadows
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(container.clientWidth, container.clientHeight);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 0.96;
+    container.appendChild(this.renderer.domElement);
+
+    // 2. Scene, Camera, Fog & Studio PBR IBL Environment (balanced intensity for deep rich shadows)
+    this.scene = new THREE.Scene();
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environment = envTex;
+    this.scene.environmentIntensity = 0.42;
+    pmrem.dispose();
+
+    const p = MOOD_PALETTES[this.mood];
+    this.fog = new THREE.FogExp2(p.fogColor.getHex(), p.fogDensity);
+    this.scene.fog = this.fog;
+
+    this.camera = new THREE.PerspectiveCamera(
+      62,
+      container.clientWidth / Math.max(container.clientHeight, 1),
+      0.2,
+      780
+    );
+
+    // 3. Post-processing pipeline (RenderPass -> UnrealBloomPass -> OutputPass -> Filmic ColorGrade)
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(container.clientWidth, container.clientHeight),
+      0.32,
+      0.52,
+      0.88
+    );
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new OutputPass());
+    this.composer.addPass(new ShaderPass(ColorGradeShader));
+
+    // 4. Lighting & Custom GLSL Sky Dome
+    this.setupLightingAndSky();
+
+    // 5. Bind Input & Resize Listeners
+    window.addEventListener('resize', this.handleResize);
+    window.addEventListener('keydown', this.handleKeyDown);
+    window.addEventListener('keyup', this.handleKeyUp);
+    window.addEventListener('mousemove', this.handleMouseMove);
+
+    // 6. Async preload all 10 Headless Blender sculpted GLB models, then build world
+    void this.initWorldAsync();
+  }
+
+  private setupLightingAndSky(): void {
+    const p = MOOD_PALETTES[this.mood];
+
+    this.skyMat = createSkyDomeMaterial(this.mood);
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(520, 32, 24), this.skyMat);
+    this.scene.add(skyDome);
+
+    this.hemiLight = new THREE.HemisphereLight(p.hemiSky, p.hemiGround, p.hemiIntensity);
+    this.scene.add(this.hemiLight);
+
+    this.sunLight = new THREE.DirectionalLight(p.sunColor, p.sunIntensity);
+    this.sunLight.position.copy(p.sunDir).multiplyScalar(140);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.camera.near = 10;
+    this.sunLight.shadow.camera.far = 420;
+    const d = 140;
+    this.sunLight.shadow.camera.left = -d;
+    this.sunLight.shadow.camera.right = d;
+    this.sunLight.shadow.camera.top = d;
+    this.sunLight.shadow.camera.bottom = -d;
+    this.sunLight.shadow.bias = -0.0005;
+    this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight.target);
+  }
+
+  private async initWorldAsync(): Promise<void> {
+    await this.assets.preloadAll();
+    if (this.disposed) return;
+
+    this.world = new WorldBuilder(this.textures, this.assets, this.mood);
+    this.scene.add(this.world.root);
+
+    this.plane = new PaperPlaneModel(this.textures, this.assets);
+    this.scene.add(this.plane.group);
+    this.scene.add(this.plane.trailGroup);
+
+    this.physics.reset(ZONES.bedroom.spawnPos, ZONES.bedroom.spawnYaw);
+    this.physics.applyToObject(this.plane.group);
+
+    this.ready = true;
+    this.onAssetsReady?.();
+    this.emitHud();
+
+    this.lastFrameTime = performance.now();
+    this.loop(this.lastFrameTime);
+  }
+
+  // -------------------- Public Controls for React UI --------------------
+
+  startGame(mode: GameMode, startZone: ZoneId = 'bedroom'): void {
+    if (!this.ready) return;
+    this.audio.init();
+    this.mode = mode;
+    this.phase = 'playing';
+    this.score = 0;
+    this.combo = 0;
+    this.comboTimer = 0;
+    this.nearMissCount = 0;
+    this.elapsedSeconds = 0;
+    this.crashReason = '';
+    this.world.resetCollectibles();
+
+    const z = ZONES[startZone];
+    this.currentZone = startZone;
+    this.lastCheckpointPos = [...z.spawnPos];
+    this.lastCheckpointYaw = z.spawnYaw;
+    this.physics.reset(z.spawnPos, z.spawnYaw);
+    this.physics.applyToObject(this.plane.group);
+    this.plane.resetTrails();
+    this.snapCameraBehindPlane();
+    this.showZoneBanner(`${z.name} — ${z.subtitle}`);
+    this.audio.setZone(startZone);
+    this.emitHud();
+  }
+
+  teleportToZone(zone: ZoneId): void {
+    if (!this.ready) return;
+    this.audio.init();
+    const z = ZONES[zone];
+    this.currentZone = zone;
+    this.lastCheckpointPos = [...z.spawnPos];
+    this.lastCheckpointYaw = z.spawnYaw;
+    this.physics.reset(z.spawnPos, z.spawnYaw);
+    this.physics.applyToObject(this.plane.group);
+    this.plane.resetTrails();
+    this.snapCameraBehindPlane();
+    if (this.phase === 'crashed' || this.phase === 'paused') {
+      this.phase = 'playing';
+    }
+    this.showZoneBanner(`${z.name} — ${z.subtitle}`);
+    this.audio.setZone(zone);
+    this.emitHud();
+  }
+
+  respawnAtCheckpoint(): void {
+    if (!this.ready) return;
+    this.audio.init();
+    this.phase = 'playing';
+    this.crashReason = '';
+    this.combo = 0;
+    this.physics.reset(this.lastCheckpointPos, this.lastCheckpointYaw);
+    this.physics.applyToObject(this.plane.group);
+    this.plane.resetTrails();
+    this.snapCameraBehindPlane();
+    this.emitHud();
+  }
+
+  resume(): void {
+    if (this.phase === 'paused') {
+      this.phase = 'playing';
+      this.emitHud();
+    }
+  }
+
+  pause(): void {
+    if (this.phase === 'playing') {
+      this.phase = 'paused';
+      this.emitHud();
+    }
+  }
+
+  returnToTitle(): void {
+    this.phase = 'title';
+    this.emitHud();
+  }
+
+  setMood(mood: LightingMood): void {
+    this.mood = mood;
+    const p = MOOD_PALETTES[mood];
+
+    this.skyMat.uniforms.uTopColor.value.copy(p.skyTop);
+    this.skyMat.uniforms.uHorizonColor.value.copy(p.skyHorizon);
+    this.skyMat.uniforms.uBottomColor.value.copy(p.skyBottom);
+    this.skyMat.uniforms.uSunColor.value.copy(p.sunColor);
+    this.skyMat.uniforms.uSunDir.value.copy(p.sunDir);
+
+    this.sunLight.color.copy(p.sunColor);
+    this.sunLight.intensity = p.sunIntensity;
+    this.hemiLight.color.copy(p.hemiSky);
+    this.hemiLight.groundColor.copy(p.hemiGround);
+    this.hemiLight.intensity = p.hemiIntensity;
+
+    this.fog.color.copy(p.fogColor);
+    this.fog.density = p.fogDensity;
+
+    this.bloomPass.strength = mood === 'twilight' ? 0.52 : mood === 'golden' ? 0.36 : 0.28;
+
+    if (this.world) {
+      for (const wm of this.world.waterMaterials) {
+        wm.uniforms.uDeepColor.value.copy(p.waterDeep);
+        wm.uniforms.uShallowColor.value.copy(p.waterShallow);
+        wm.uniforms.uSunColor.value.copy(p.sunColor);
+        wm.uniforms.uSunDir.value.copy(p.sunDir);
+      }
+      for (const bm of this.world.buildingEmissiveMats) {
+        bm.emissiveIntensity = p.buildingGlow;
+      }
+    }
+    this.emitHud();
+  }
+
+  cycleCameraMode(): void {
+    const order: CameraMode[] = ['chase', 'cinematic', 'nose'];
+    const idx = order.indexOf(this.cameraMode);
+    this.cameraMode = order[(idx + 1) % order.length];
+    this.emitHud();
+  }
+
+  toggleMute(): void {
+    this.audio.init();
+    this.audio.setMuted(!this.audio.isMuted());
+    this.emitHud();
+  }
+
+  toggleMouseSteer(): void {
+    this.mouseSteer = !this.mouseSteer;
+    this.emitHud();
+  }
+
+  // -------------------- Input Handling --------------------
+
+  private handleResize = (): void => {
+    const w = this.container.clientWidth;
+    const h = Math.max(this.container.clientHeight, 1);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+    this.composer.setSize(w, h);
+  };
+
+  private handleKeyDown = (e: KeyboardEvent): void => {
+    const code = e.code;
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
+      e.preventDefault();
+    }
+    this.keys.add(code);
+
+    if (code === 'Escape' || code === 'KeyP') {
+      if (this.phase === 'playing') this.pause();
+      else if (this.phase === 'paused') this.resume();
+    } else if (code === 'KeyC' && this.phase === 'playing') {
+      this.cycleCameraMode();
+    } else if (code === 'KeyR' && (this.phase === 'playing' || this.phase === 'crashed')) {
+      this.respawnAtCheckpoint();
+    } else if (code === 'KeyM' && this.phase === 'playing') {
+      this.toggleMouseSteer();
+    } else if (code === 'Digit1' && this.phase === 'playing') {
+      this.teleportToZone('bedroom');
+    } else if (code === 'Digit2' && this.phase === 'playing') {
+      this.teleportToZone('office');
+    } else if (code === 'Digit3' && this.phase === 'playing') {
+      this.teleportToZone('city');
+    }
+  };
+
+  private handleKeyUp = (e: KeyboardEvent): void => {
+    this.keys.delete(e.code);
+  };
+
+  private handleMouseMove = (e: MouseEvent): void => {
+    const rect = this.container.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+    this.mouseNorm.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    this.mouseNorm.y = ((e.clientY - rect.top) / rect.height) * 2 - 1;
+  };
+
+  private readInput(): FlightInput {
+    let pitch = 0;
+    let turn = 0;
+
+    // Intuitive arcade flight: W / Up climbs gently OR dives?
+    // Standard approachable web-glider: W / Up = nose down (dive for speed) or nose up?
+    // Let's make Up / W = Climb (pull up) and Down / S = Dive (gain speed) — universally intuitive for casual players!
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) pitch += 1;
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) pitch -= 1;
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) turn -= 1;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) turn += 1;
+
+    if (this.mouseSteer && pitch === 0 && turn === 0) {
+      turn = THREE.MathUtils.clamp(this.mouseNorm.x * 1.4, -1, 1);
+      pitch = THREE.MathUtils.clamp(-this.mouseNorm.y * 1.4, -1, 1);
+    }
+
+    const boost = this.keys.has('Space') || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    return { pitch, turn, boost };
+  }
+
+  // -------------------- Main Game Loop --------------------
+
+  private loop = (now: number): void => {
+    if (this.disposed) return;
+    this.rafId = requestAnimationFrame(this.loop);
+
+    const dt = Math.min((now - this.lastFrameTime) / 1000, 0.05);
+    this.lastFrameTime = now;
+    this.clockTime += dt;
+
+    if (!this.ready) return;
+
+    this.world.update(this.clockTime, dt);
+    this.updateSparkBursts(dt);
+
+    if (this.zoneBannerTimer > 0) {
+      this.zoneBannerTimer -= dt;
+      if (this.zoneBannerTimer <= 0) {
+        this.zoneBannerText = null;
+      }
+    }
+
+    if (this.phase === 'playing') {
+      this.stepPlaying(dt);
+    } else if (this.phase === 'title') {
+      this.stepTitleFlyover(dt);
+    } else {
+      // Paused / crashed / completed — softly slow wind audio
+      this.audio.updateFlight(this.physics.speed, 0, false, false);
+    }
+
+    // Keep shadow frustum anchored around the player / active camera
+    const focusZ = this.phase === 'title' ? this.camLook.z : this.physics.position.z;
+    const sunDir = MOOD_PALETTES[this.mood].sunDir;
+    this.sunLight.target.position.set(0, 12, focusZ);
+    this.sunLight.position.set(sunDir.x * 140, sunDir.y * 140 + 12, focusZ + sunDir.z * 140);
+
+    this.composer.render();
+
+    this.hudEmitAccum += dt;
+    if (this.hudEmitAccum >= 0.06) {
+      this.hudEmitAccum = 0;
+      this.emitHud();
+    }
+  };
+
+  private stepTitleFlyover(dt: number): void {
+    const t = this.clockTime * 0.12;
+    // Sweeping panoramic tour gliding smoothly from Bedroom -> Office -> Miniature Skyline!
+    const waypoints = [
+      new THREE.Vector3(16, 20, 32),
+      new THREE.Vector3(-14, 18, -18),
+      new THREE.Vector3(16, 20, -90),
+      new THREE.Vector3(-20, 26, -180),
+      new THREE.Vector3(14, 34, -268),
+      new THREE.Vector3(-18, 28, -172),
+    ];
+    const seg = t % waypoints.length;
+    const i0 = Math.floor(seg);
+    const i1 = (i0 + 1) % waypoints.length;
+    const alpha = seg - i0;
+    const smooth = alpha * alpha * (3 - 2 * alpha);
+
+    const targetPos = new THREE.Vector3().lerpVectors(waypoints[i0], waypoints[i1], smooth);
+    const lookTarget = targetPos.clone().add(new THREE.Vector3(-targetPos.x * 0.4, -3.5, -36));
+
+    this.camPos.lerp(targetPos, Math.min(1, dt * 1.8));
+    this.camLook.lerp(lookTarget, Math.min(1, dt * 1.8));
+    this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.camLook);
+
+    // Float the paper plane gracefully in the foreground of the bedroom
+    this.plane.group.position.set(
+      Math.sin(this.clockTime * 0.9) * 3,
+      19 + Math.sin(this.clockTime * 1.6) * 0.8,
+      22
+    );
+    this.plane.group.rotation.set(0.05, Math.sin(this.clockTime * 0.5) * 0.18, -Math.cos(this.clockTime * 0.9) * 0.25);
+    this.plane.updateVisuals(dt, this.clockTime, 18, 0.1, false, false);
+    this.audio.updateFlight(12, 0, false, false);
+  }
+
+  private stepPlaying(dt: number): void {
+    this.elapsedSeconds += dt;
+    if (this.comboTimer > 0) {
+      this.comboTimer -= dt;
+      if (this.comboTimer <= 0) this.combo = 0;
+    }
+
+    const input = this.readInput();
+    const events = this.physics.step(
+      dt,
+      input,
+      this.world.colliders,
+      this.world.thermals,
+      this.world.windTunnels
+    );
+
+    if (events.boostStarted) {
+      this.audio.playBoostWhoosh();
+    }
+
+    if (events.nearMiss) {
+      this.nearMissCount += 1;
+      this.nearMissFlash = performance.now();
+      this.score += 75;
+      this.audio.playNearMiss();
+      this.spawnSparkBurst(this.physics.position, '#8ef5e4', 18);
+    }
+
+    if (events.crashed) {
+      this.phase = 'crashed';
+      this.crashReason = events.crashReason;
+      this.audio.playPaperCrumple();
+      this.spawnSparkBurst(this.physics.position, '#fff1d6', 24);
+      this.emitHud();
+      return;
+    }
+
+    // Update plane transform & dynamic wingtip trails
+    this.physics.applyToObject(this.plane.group);
+    this.plane.group.visible = this.cameraMode !== 'nose';
+    this.plane.updateVisuals(
+      dt,
+      this.clockTime,
+      this.physics.speed,
+      this.physics.roll,
+      this.physics.isBoosting,
+      events.inThermal || events.inWindTunnel
+    );
+
+    // Detect zone transitions seamlessly
+    const newZone = this.detectZone(this.physics.position.z);
+    if (newZone !== this.currentZone) {
+      this.currentZone = newZone;
+      const zDef = ZONES[newZone];
+      this.showZoneBanner(`${zDef.name} — ${zDef.subtitle}`);
+      this.audio.setZone(newZone);
+    }
+
+    // Check Golden Flight Ring collection
+    for (const ring of this.world.rings) {
+      if (ring.collected) continue;
+      if (this.physics.position.distanceTo(ring.position) < ring.radius) {
+        ring.collected = true;
+        ring.mesh.visible = false;
+        this.combo += 1;
+        this.comboTimer = 8.5;
+        this.score += (ring.isGate ? 250 : 120) + this.combo * 25;
+        this.physics.boostEnergy = Math.min(100, this.physics.boostEnergy + 35);
+        this.lastCheckpointPos = [ring.checkpointPos.x, ring.checkpointPos.y, ring.checkpointPos.z];
+        this.lastCheckpointYaw = ring.checkpointYaw;
+        this.audio.playRingChime(this.combo, !!ring.isGate);
+        this.spawnSparkBurst(ring.position, ring.isGate ? '#ff9f43' : '#ffd166', 32);
+
+        // Check journey completion
+        if (this.mode === 'journey' && this.world.rings.every((r) => r.collected)) {
+          this.phase = 'completed';
+          this.emitHud();
+        }
+      }
+    }
+
+    // Check Origami Star collection
+    for (const star of this.world.stars) {
+      if (star.collected) continue;
+      if (this.physics.position.distanceTo(star.position) < 3.4) {
+        star.collected = true;
+        star.mesh.visible = false;
+        this.score += 150;
+        this.physics.boostEnergy = Math.min(100, this.physics.boostEnergy + 28);
+        this.audio.playStarSparkle();
+        this.spawnSparkBurst(star.position, '#ffe066', 24);
+      }
+    }
+
+    // Update procedural flight audio
+    this.audio.updateFlight(
+      this.physics.speed,
+      Math.abs(this.physics.roll),
+      events.inThermal || events.inWindTunnel,
+      true
+    );
+
+    // Update silky spring-damped camera
+    this.updateCamera(dt, events.inWindTunnel);
+  }
+
+  private detectZone(z: number): ZoneId {
+    if (z > -48) return 'bedroom';
+    if (z > -156) return 'office';
+    return 'city';
+  }
+
+  private showZoneBanner(text: string): void {
+    this.zoneBannerText = text;
+    this.zoneBannerTimer = 3.6;
+  }
+
+  private snapCameraBehindPlane(): void {
+    const fwd = this.physics.getForward();
+    this.camPos.copy(this.physics.position).addScaledVector(fwd, -9.5).add(new THREE.Vector3(0, 3.2, 0));
+    this.camLook.copy(this.physics.position).addScaledVector(fwd, 14);
+    this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.camLook);
+  }
+
+  private updateCamera(dt: number, inWindTunnel: boolean): void {
+    const fwd = this.physics.getForward();
+    const pos = this.physics.position;
+
+    // Dynamic FOV breath based on airspeed & wind tunnels!
+    const speedFactor = THREE.MathUtils.clamp((this.physics.speed - 16) / 22, 0, 1);
+    const targetFov =
+      (this.cameraMode === 'cinematic' ? 68 : this.cameraMode === 'nose' ? 74 : 61) +
+      speedFactor * 11 +
+      (this.physics.isBoosting || inWindTunnel ? 5 : 0);
+    this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 4.5));
+    this.camera.updateProjectionMatrix();
+
+    if (this.cameraMode === 'nose') {
+      const nosePos = pos.clone().addScaledVector(fwd, 0.85).add(new THREE.Vector3(0, 0.35, 0));
+      const lookPos = pos.clone().addScaledVector(fwd, 28);
+      this.camera.position.copy(nosePos);
+      this.camera.lookAt(lookPos);
+      this.camera.rotation.z += this.physics.roll * 0.45;
+      return;
+    }
+
+    const backDist = this.cameraMode === 'cinematic' ? 14.5 : 8.8;
+    const upOffset = this.cameraMode === 'cinematic' ? 5.2 : 2.95;
+
+    const desiredPos = pos
+      .clone()
+      .addScaledVector(fwd, -backDist)
+      .add(new THREE.Vector3(0, upOffset, 0));
+
+    // Keep camera smoothly above floor
+    desiredPos.y = Math.max(desiredPos.y, 1.8);
+
+    const desiredLook = pos.clone().addScaledVector(fwd, 15).add(new THREE.Vector3(0, 0.4, 0));
+
+    const smoothPos = this.cameraMode === 'cinematic' ? 3.2 : 7.5;
+    const smoothLook = this.cameraMode === 'cinematic' ? 5.2 : 10.5;
+    this.camPos.lerp(desiredPos, Math.min(1, dt * smoothPos));
+    this.camLook.lerp(desiredLook, Math.min(1, dt * smoothLook));
+
+    this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.camLook);
+  }
+
+  // -------------------- Particle Spark Bursts --------------------
+
+  private spawnSparkBurst(origin: THREE.Vector3, hex: string, count: number): void {
+    const geo = new THREE.BufferGeometry();
+    const positions = new Float32Array(count * 3);
+    const velocities = new Float32Array(count * 3);
+
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = origin.x;
+      positions[i * 3 + 1] = origin.y;
+      positions[i * 3 + 2] = origin.z;
+
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      const spd = 4 + Math.random() * 11;
+      velocities[i * 3] = Math.sin(phi) * Math.cos(theta) * spd;
+      velocities[i * 3 + 1] = Math.cos(phi) * spd + 2;
+      velocities[i * 3 + 2] = Math.sin(phi) * Math.sin(theta) * spd;
+    }
+
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({
+      color: hex,
+      size: 0.65,
+      transparent: true,
+      opacity: 1,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const points = new THREE.Points(geo, mat);
+    this.scene.add(points);
+    this.sparkBursts.push({ points, velocities, age: 0, maxAge: 0.75 });
+  }
+
+  private updateSparkBursts(dt: number): void {
+    for (let i = this.sparkBursts.length - 1; i >= 0; i--) {
+      const b = this.sparkBursts[i];
+      b.age += dt;
+      if (b.age >= b.maxAge) {
+        this.scene.remove(b.points);
+        b.points.geometry.dispose();
+        (b.points.material as THREE.Material).dispose();
+        this.sparkBursts.splice(i, 1);
+        continue;
+      }
+      const posAttr = b.points.geometry.attributes.position as THREE.BufferAttribute;
+      const arr = posAttr.array as Float32Array;
+      for (let k = 0; k < arr.length; k += 3) {
+        arr[k] += b.velocities[k] * dt;
+        arr[k + 1] += b.velocities[k + 1] * dt;
+        arr[k + 2] += b.velocities[k + 2] * dt;
+        b.velocities[k + 1] -= 9.5 * dt;
+      }
+      posAttr.needsUpdate = true;
+      (b.points.material as THREE.PointsMaterial).opacity = 1 - b.age / b.maxAge;
+    }
+  }
+
+  // -------------------- HUD Snapshot --------------------
+
+  private emitHud(): void {
+    const zDef = ZONES[this.currentZone];
+    let nextRingAngle: number | null = null;
+    let nextRingDist: number | null = null;
+    let nextRingPitch: number | null = null;
+
+    if (this.world) {
+      const nextRing = this.world.rings.find((r) => !r.collected);
+      if (nextRing) {
+        const toRing = new THREE.Vector3().subVectors(nextRing.position, this.physics.position);
+        nextRingDist = Math.round(toRing.length());
+        const targetYaw = Math.atan2(-toRing.x, -toRing.z);
+        let rel = targetYaw - this.physics.yaw;
+        while (rel > Math.PI) rel -= Math.PI * 2;
+        while (rel < -Math.PI) rel += Math.PI * 2;
+        nextRingAngle = rel;
+        const horiz = Math.hypot(toRing.x, toRing.z);
+        nextRingPitch = Math.atan2(toRing.y, Math.max(horiz, 0.1));
+      }
+    }
+
+    const inThermal = this.world
+      ? this.world.thermals.some((t) => {
+          const dx = this.physics.position.x - t.position.x;
+          const dz = this.physics.position.z - t.position.z;
+          return (
+            dx * dx + dz * dz < t.radius * t.radius &&
+            this.physics.position.y >= t.position.y - 1 &&
+            this.physics.position.y <= t.position.y + t.height
+          );
+        })
+      : false;
+
+    const inWindTunnel = this.world
+      ? this.world.windTunnels.some((wt) => {
+          const rel = new THREE.Vector3().subVectors(this.physics.position, wt.origin);
+          const proj = rel.dot(wt.direction);
+          if (proj < -1.5 || proj > wt.length) return false;
+          const closest = wt.origin.clone().addScaledVector(wt.direction, proj);
+          return this.physics.position.distanceTo(closest) < wt.radius;
+        })
+      : false;
+
+    this.onHudUpdate({
+      phase: this.phase,
+      mode: this.mode,
+      zone: this.currentZone,
+      zoneName: zDef.name,
+      zoneSubtitle: zDef.subtitle,
+      zoneBannerText: this.zoneBannerText,
+      speed: Math.round(this.physics.speed * 3.6), // friendly km/h-style airspeed readout
+      altitude: Math.max(0, Math.round(this.physics.position.y)),
+      boostEnergy: Math.round(this.physics.boostEnergy),
+      inThermal,
+      inWindTunnel,
+      nearMissFlash: this.nearMissFlash,
+      nearMissCount: this.nearMissCount,
+      score: this.score,
+      combo: this.combo,
+      ringsCollected: this.world ? this.world.rings.filter((r) => r.collected).length : 0,
+      totalRings: this.world ? this.world.rings.length : 16,
+      starsCollected: this.world ? this.world.stars.filter((s) => s.collected).length : 0,
+      totalStars: this.world ? this.world.stars.length : 22,
+      cameraMode: this.cameraMode,
+      mood: this.mood,
+      muted: this.audio.isMuted(),
+      mouseSteer: this.mouseSteer,
+      nextRingAngle,
+      nextRingDist,
+      nextRingPitch,
+      elapsedSeconds: this.elapsedSeconds,
+      crashReason: this.crashReason,
+    });
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.rafId);
+    window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('keydown', this.handleKeyDown);
+    window.removeEventListener('keyup', this.handleKeyUp);
+    window.removeEventListener('mousemove', this.handleMouseMove);
+    this.audio.dispose();
+    this.textures.dispose();
+    this.renderer.dispose();
+    if (this.renderer.domElement.parentElement === this.container) {
+      this.container.removeChild(this.renderer.domElement);
+    }
+  }
+}

@@ -1,0 +1,5 @@
+node_modules
+dist
+paper-drift-itch.zip
+.DS_Store
+*.log
