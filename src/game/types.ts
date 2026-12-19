@@ -18,6 +18,73 @@ export type MedalRank = 'none' | 'bronze' | 'silver' | 'gold';
 
 export type UpgradeKey = 'lift' | 'draft' | 'speed';
 
+export type MissionId =
+  | 'thermal_rider'
+  | 'daredevil_skim'
+  | 'star_collector'
+  | 'bridge_underpass'
+  | 'ring_streak'
+  | 'gold_aviator';
+
+export interface MissionSpec {
+  id: MissionId;
+  title: string;
+  desc: string;
+  target: number;
+  rewardStars: number;
+}
+
+export const MISSION_CATALOG: MissionSpec[] = [
+  {
+    id: 'thermal_rider',
+    title: 'Thermal Rider',
+    desc: 'Catch 3 warm updraft thermals',
+    target: 3,
+    rewardStars: 6,
+  },
+  {
+    id: 'daredevil_skim',
+    title: 'Daredevil Skim',
+    desc: 'Pull off 3 Close Call skims',
+    target: 3,
+    rewardStars: 8,
+  },
+  {
+    id: 'star_collector',
+    title: 'Origami Hunter',
+    desc: 'Collect 10 Origami Stars',
+    target: 10,
+    rewardStars: 8,
+  },
+  {
+    id: 'bridge_underpass',
+    title: 'Bridge Threader',
+    desc: 'Fly underneath the Suspension Bridge',
+    target: 1,
+    rewardStars: 10,
+  },
+  {
+    id: 'ring_streak',
+    title: 'Flow State',
+    desc: 'Reach a 6x Golden Ring combo',
+    target: 6,
+    rewardStars: 10,
+  },
+  {
+    id: 'gold_aviator',
+    title: 'Gold Aviator',
+    desc: 'Earn a Gold Medal on any stage',
+    target: 1,
+    rewardStars: 15,
+  },
+];
+
+export interface StageRecord {
+  bestMedal: MedalRank;
+  bestTimeSeconds: number | null;
+  bestScore: number;
+}
+
 export interface PlaneSpec {
   id: PlaneId;
   assetName: 'paper_plane' | 'plane_swallowtail' | 'plane_jet' | 'plane_phoenix';
@@ -124,6 +191,10 @@ export interface ProgressionState {
   bestTimeSeconds: number | null;
   bestMedal: MedalRank;
   completedRuns: number;
+  unlockedStages: number; // 1..5
+  stageRecords: Record<string, StageRecord>;
+  missionProgress: Record<MissionId, number>;
+  completedMissions: MissionId[];
 }
 
 export interface ZoneDefinition {
@@ -247,8 +318,14 @@ export interface HudSnapshot {
   nextRingPitch: number | null;
   elapsedSeconds: number;
   crashReason: string;
+  activeStageId: string;
+  activeStageNumber: number;
+  activeStageName: string;
+  hasNextStage: boolean;
   runMedal: MedalRank;
   runBonusStars: number;
+  runStarsDoubled: boolean;
   isNewBest: boolean;
+  missionToast: string | null;
   progression: ProgressionState;
 }

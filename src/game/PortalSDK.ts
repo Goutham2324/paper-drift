@@ -45,36 +45,43 @@ export type PortalProvider = 'crazygames' | 'poki' | 'standalone';
 
 class PortalSDKBridge {
   private provider: PortalProvider = 'standalone';
-  private initialized = false;
+  private initPromise: Promise<void> | null = null;
   private isGameplayActive = false;
 
-  async init(): Promise<void> {
-    if (this.initialized) return;
-    this.initialized = true;
+  init(): Promise<void> {
+    if (this.initPromise) return this.initPromise;
 
-    if (window.CrazyGames?.SDK) {
-      this.provider = 'crazygames';
-      try {
-        await window.CrazyGames.SDK.init?.();
-        window.CrazyGames.SDK.game?.loadingStart?.();
-      } catch {
-        // Fallback gracefully if SDK runs outside portal host
+    this.initPromise = (async () => {
+      if (window.CrazyGames?.SDK) {
+        this.provider = 'crazygames';
+        try {
+          // CrazyGames SDK v3 requires awaiting init() before calling any module
+          await window.CrazyGames.SDK.init?.();
+          window.CrazyGames.SDK.game?.loadingStart?.();
+        } catch {
+          this.provider = 'standalone';
+        }
+      } else if (window.PokiSDK) {
+        this.provider = 'poki';
+        try {
+          await window.PokiSDK.init?.();
+        } catch {
+          this.provider = 'standalone';
+        }
       }
-    } else if (window.PokiSDK) {
-      this.provider = 'poki';
-      try {
-        await window.PokiSDK.init?.();
-      } catch {
-        // Fallback gracefully
-      }
-    }
+    })();
+
+    return this.initPromise;
   }
 
   getProvider(): PortalProvider {
     return this.provider;
   }
 
-  loadingFinished(): void {
+  async loadingFinished(): Promise<void> {
+    if (this.initPromise) {
+      await this.initPromise;
+    }
     try {
       if (this.provider === 'crazygames') {
         window.CrazyGames?.SDK?.game?.loadingStop?.();

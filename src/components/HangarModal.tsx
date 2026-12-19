@@ -11,6 +11,7 @@ import {
   Gauge,
 } from 'lucide-react';
 import {
+  MISSION_CATALOG,
   PLANE_CATALOG,
   PlaneId,
   ProgressionState,
@@ -268,6 +269,38 @@ export const HangarModal: React.FC<HangarModalProps> = ({
                     >
                       {isMax ? 'Maxed Out' : `Upgrade · ${cost} ★`}
                     </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+          {/* 4. Mini-Missions & Star Challenges */}
+          <div className="hangar-section">
+            <span className="option-label">Flight Missions (Earn Extra Stars)</span>
+            <div className="missions-grid">
+              {MISSION_CATALOG.map((m) => {
+                const done = progression.completedMissions.includes(m.id);
+                const cur = Math.min(m.target, progression.missionProgress[m.id] ?? 0);
+                const pct = Math.round((cur / m.target) * 100);
+                return (
+                  <div key={m.id} className={`mission-card ${done ? 'done' : ''}`}>
+                    <div className="mission-top">
+                      <span className="plane-name" style={{ fontSize: 13 }}>
+                        {m.title}
+                      </span>
+                      <span className="mono" style={{ fontSize: 11, color: done ? 'var(--teal)' : 'var(--gold)', fontWeight: 700 }}>
+                        {done ? 'DONE ✓' : `+${m.rewardStars} ★`}
+                      </span>
+                    </div>
+                    <span className="plane-tagline">{m.desc}</span>
+                    <div className="mission-bar-wrap">
+                      <div className="mission-bar-track">
+                        <div className="mission-bar-fill" style={{ width: `${pct}%` }} />
+                      </div>
+                      <span className="mono" style={{ fontSize: 10, color: 'var(--muted)' }}>
+                        {cur}/{m.target}
+                      </span>
+                    </div>
                   </div>
                 );
               })}

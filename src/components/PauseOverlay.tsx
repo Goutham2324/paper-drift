@@ -1,12 +1,25 @@
-import React from 'react';
-import { Award, Home, Play, RotateCcw, Star, Trophy, Wrench } from 'lucide-react';
+import React, { useState } from 'react';
+import {
+  ArrowRight,
+  Award,
+  Gift,
+  Home,
+  Play,
+  RotateCcw,
+  Star,
+  Trophy,
+  Wrench,
+} from 'lucide-react';
 import { HudSnapshot } from '../game/types';
+import { portalSDK } from '../game/PortalSDK';
 
 interface PauseOverlayProps {
   hud: HudSnapshot;
   onResume: () => void;
   onRespawn: () => void;
   onRestart: () => void;
+  onNextStage: () => void;
+  onDoubleStars: () => Promise<boolean>;
   onTitle: () => void;
   onOpenHangar: () => void;
 }
@@ -16,16 +29,28 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
   onResume,
   onRespawn,
   onRestart,
+  onNextStage,
+  onDoubleStars,
   onTitle,
   onOpenHangar,
 }) => {
+  const [doubling, setDoubling] = useState(false);
+
   const isCrashed = hud.phase === 'crashed';
   const isCompleted = hud.phase === 'completed';
+  const provider = portalSDK.getProvider();
 
   const mins = Math.floor(hud.elapsedSeconds / 60);
   const secs = Math.floor(hud.elapsedSeconds % 60)
     .toString()
     .padStart(2, '0');
+
+  const handleDouble = async () => {
+    if (doubling || hud.runStarsDoubled) return;
+    setDoubling(true);
+    await onDoubleStars();
+    setDoubling(false);
+  };
 
   return (
     <div className="overlay-backdrop">
@@ -43,8 +68,19 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
               </div>
             )}
             {hud.runBonusStars > 0 && (
-              <div className="mono" style={{ fontSize: 13, color: 'var(--gold)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <Star size={14} fill="currentColor" /> +{hud.runBonusStars} Hangar Stars Earned!
+              <div
+                className="mono"
+                style={{
+                  fontSize: 13,
+                  color: 'var(--gold)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                }}
+              >
+                <Star size={14} fill="currentColor" /> +
+                {hud.runStarsDoubled ? hud.runBonusStars * 2 : hud.runBonusStars} Hangar Stars
+                {hud.runStarsDoubled ? ' (DOUBLED!)' : ' Earned!'}
               </div>
             )}
           </div>
@@ -52,20 +88,18 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
 
         <div>
           <span className="title-kicker" style={{ justifyContent: 'center' }}>
-            {isCrashed ? 'Paper Folded' : isCompleted ? 'Grand Tour Complete' : 'Flight Paused'}
+            {isCrashed
+              ? 'Paper Folded'
+              : isCompleted
+                ? `Stage ${hud.activeStageNumber} Cleared`
+                : 'Flight Paused'}
           </span>
-          <h2 className="serif" style={{ fontSize: 42, fontWeight: 400, marginTop: 4 }}>
-            {isCrashed ? 'Soft Landing' : isCompleted ? 'Master of the Drift' : hud.zoneName}
+          <h2 className="serif" style={{ fontSize: 40, fontWeight: 400, marginTop: 4 }}>
+            {isCrashed ? 'Soft Landing' : isCompleted ? hud.activeStageName : hud.zoneName}
           </h2>
           {isCrashed && (
             <p className="title-subtitle" style={{ marginTop: 6 }}>
               {hud.crashReason}. Unfold cleanly at your last checkpoint!
-            </p>
-          )}
-          {isCompleted && (
-            <p className="title-subtitle" style={{ marginTop: 6 }}>
-              You glided through every ring from the Morning Loft all the way to the Skyline
-              Observatory.
             </p>
           )}
         </div>
@@ -90,10 +124,26 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
         </div>
 
         <div className="modal-actions">
+          {isCompleted && hud.runBonusStars > 0 && !hud.runStarsDoubled && (
+            <button className="reward-cta-btn" disabled={doubling} onClick={handleDouble}>
+              <Gift size={16} />
+              {doubling
+                ? 'Loading Reward...'
+                : provider === 'standalone'
+                  ? `Double Run Bonus (+${hud.runBonusStars} ★)`
+                  : `2x Stars · Watch Ad (+${hud.runBonusStars} ★)`}
+            </button>
+          )}
+
           {isCrashed ? (
             <button className="cta-btn" onClick={onRespawn}>
               <RotateCcw size={16} />
               Unfold at Checkpoint (R)
+            </button>
+          ) : isCompleted && hud.hasNextStage ? (
+            <button className="cta-btn" onClick={onNextStage}>
+              Next Stage
+              <ArrowRight size={17} />
             </button>
           ) : isCompleted ? (
             <button className="cta-btn" onClick={onRestart}>
@@ -112,16 +162,16 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
             Hangar &amp; Upgrades ({hud.progression.starBank} ★)
           </button>
 
-          {!isCompleted && (
+          {(!isCompleted || hud.hasNextStage) && (
             <button className="secondary-btn" onClick={onRestart}>
               <RotateCcw size={15} />
-              Restart Full Journey
+              Replay Stage
             </button>
           )}
 
           <button className="secondary-btn" onClick={onTitle}>
             <Home size={15} />
-            Back to Title Screen
+            Stages &amp; Menu
           </button>
         </div>
       </div>

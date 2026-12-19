@@ -1,19 +1,32 @@
 import {
+  MISSION_CATALOG,
   MedalRank,
+  MissionId,
   PLANE_CATALOG,
   PlaneId,
   PlaneSpec,
   ProgressionState,
+  StageRecord,
   TRAIL_CATALOG,
   TrailId,
   TrailSpec,
   UpgradeKey,
 } from './types';
+import { STAGES, StageSpec } from './Stages';
 
-const STORAGE_KEY = 'paper_drift_progression_v1';
+const STORAGE_KEY = 'paper_drift_progression_v2';
+
+const DEFAULT_MISSIONS: Record<MissionId, number> = {
+  thermal_rider: 0,
+  daredevil_skim: 0,
+  star_collector: 0,
+  bridge_underpass: 0,
+  ring_streak: 0,
+  gold_aviator: 0,
+};
 
 const DEFAULT_STATE: ProgressionState = {
-  starBank: 5, // friendly starter stars so players feel immediate momentum!
+  starBank: 6,
   unlockedPlanes: ['classic'],
   selectedPlane: 'classic',
   unlockedTrails: ['ivory'],
@@ -23,6 +36,10 @@ const DEFAULT_STATE: ProgressionState = {
   bestTimeSeconds: null,
   bestMedal: 'none',
   completedRuns: 0,
+  unlockedStages: 1,
+  stageRecords: {},
+  missionProgress: { ...DEFAULT_MISSIONS },
+  completedMissions: [],
 };
 
 export const UPGRADE_COSTS = [8, 18, 32] as const;
@@ -40,22 +57,22 @@ const MEDAL_ORDER: Record<MedalRank, number> = {
   gold: 3,
 };
 
-export function computeJourneyMedal(elapsedSeconds: number, score: number): {
-  medal: MedalRank;
-  bonusStars: number;
-} {
-  if (elapsedSeconds <= 75 || score >= 4600) {
-    return { medal: 'gold', bonusStars: 16 };
+export function computeStageMedal(
+  stage: StageSpec,
+  elapsedSeconds: number
+): { medal: MedalRank; bonusStars: number } {
+  if (elapsedSeconds <= stage.goldSeconds) {
+    return { medal: 'gold', bonusStars: stage.goldBonusStars };
   }
-  if (elapsedSeconds <= 105 || score >= 3400) {
-    return { medal: 'silver', bonusStars: 10 };
+  if (elapsedSeconds <= stage.silverSeconds) {
+    return { medal: 'silver', bonusStars: stage.silverBonusStars };
   }
-  return { medal: 'bronze', bonusStars: 6 };
+  return { medal: 'bronze', bonusStars: stage.bronzeBonusStars };
 }
 
 /**
- * Persistent Hangar & Progression store with safe storage fallback
- * for sandboxed web-portal iframes (CrazyGames, Poki, itch.io).
+ * Persistent Hangar, 5-Stage Records & Mini-Missions Store
+ * with safe in-memory fallback for sandboxed web-portal iframes.
  */
 export class ProgressionStore {
   private state: ProgressionState;
@@ -66,18 +83,22 @@ export class ProgressionStore {
 
   private load(): ProgressionState {
     try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
+      const raw =
+        window.localStorage.getItem(STORAGE_KEY) ||
+        window.localStorage.getItem('paper_drift_progression_v1');
       if (!raw) return this.cloneState(DEFAULT_STATE);
       const parsed = JSON.parse(raw) as Partial<ProgressionState>;
       return {
         starBank: typeof parsed.starBank === 'number' ? parsed.starBank : DEFAULT_STATE.starBank,
-        unlockedPlanes: Array.isArray(parsed.unlockedPlanes) && parsed.unlockedPlanes.length > 0
-          ? (parsed.unlockedPlanes as PlaneId[])
-          : ['classic'],
+        unlockedPlanes:
+          Array.isArray(parsed.unlockedPlanes) && parsed.unlockedPlanes.length > 0
+            ? (parsed.unlockedPlanes as PlaneId[])
+            : ['classic'],
         selectedPlane: parsed.selectedPlane ?? 'classic',
-        unlockedTrails: Array.isArray(parsed.unlockedTrails) && parsed.unlockedTrails.length > 0
-          ? (parsed.unlockedTrails as TrailId[])
-          : ['ivory'],
+        unlockedTrails:
+          Array.isArray(parsed.unlockedTrails) && parsed.unlockedTrails.length > 0
+            ? (parsed.unlockedTrails as TrailId[])
+            : ['ivory'],
         selectedTrail: parsed.selectedTrail ?? 'ivory',
         upgrades: {
           lift: parsed.upgrades?.lift ?? 0,
@@ -88,6 +109,20 @@ export class ProgressionStore {
         bestTimeSeconds: typeof parsed.bestTimeSeconds === 'number' ? parsed.bestTimeSeconds : null,
         bestMedal: parsed.bestMedal ?? 'none',
         completedRuns: typeof parsed.completedRuns === 'number' ? parsed.completedRuns : 0,
+        unlockedStages:
+          typeof parsed.unlockedStages === 'number'
+            ? Math.max(1, Math.min(STAGES.length, parsed.unlockedStages))
+            : 1,
+        stageRecords: parsed.stageRecords && typeof parsed.stageRecords === 'object'
+          ? parsed.stageRecords
+          : {},
+        missionProgress: {
+          ...DEFAULT_MISSIONS,
+          ...(parsed.missionProgress ?? {}),
+        },
+        completedMissions: Array.isArray(parsed.completedMissions)
+          ? (parsed.completedMissions as MissionId[])
+          : [],
       };
     } catch {
       return this.cloneState(DEFAULT_STATE);
@@ -98,16 +133,23 @@ export class ProgressionStore {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state));
     } catch {
-      // Sandboxed iframe without localStorage; keep in-memory progression smoothly
+      // Sandboxed iframe fallback
     }
   }
 
   private cloneState(s: ProgressionState): ProgressionState {
+    const recordsCopy: Record<string, StageRecord> = {};
+    for (const [k, v] of Object.entries(s.stageRecords)) {
+      recordsCopy[k] = { ...v };
+    }
     return {
       ...s,
       unlockedPlanes: [...s.unlockedPlanes],
       unlockedTrails: [...s.unlockedTrails],
       upgrades: { ...s.upgrades },
+      stageRecords: recordsCopy,
+      missionProgress: { ...s.missionProgress },
+      completedMissions: [...s.completedMissions],
     };
   }
 
@@ -126,6 +168,35 @@ export class ProgressionStore {
   addStars(amount: number): void {
     this.state.starBank += Math.max(0, Math.round(amount));
     this.save();
+  }
+
+  /**
+   * Advances or sets a mission counter. If newly completed, grants stars and returns the completed title.
+   */
+  progressMission(id: MissionId, amount = 1, mode: 'add' | 'max' = 'add'): {
+    completedNow: boolean;
+    title: string;
+    rewardStars: number;
+  } | null {
+    if (this.state.completedMissions.includes(id)) return null;
+    const spec = MISSION_CATALOG.find((m) => m.id === id);
+    if (!spec) return null;
+
+    const prev = this.state.missionProgress[id] ?? 0;
+    const next = mode === 'add' ? prev + amount : Math.max(prev, amount);
+    this.state.missionProgress[id] = Math.min(spec.target, next);
+
+    if (this.state.missionProgress[id] >= spec.target) {
+      this.state.completedMissions.push(id);
+      this.state.starBank += spec.rewardStars;
+      this.save();
+      return { completedNow: true, title: spec.title, rewardStars: spec.rewardStars };
+    }
+
+    if (next !== prev) {
+      this.save();
+    }
+    return null;
   }
 
   selectOrBuyPlane(id: PlaneId): boolean {
@@ -171,29 +242,65 @@ export class ProgressionStore {
     return true;
   }
 
-  recordJourneyCompletion(elapsedSeconds: number, score: number): {
+  recordStageCompletion(
+    stage: StageSpec,
+    elapsedSeconds: number,
+    score: number
+  ): {
     medal: MedalRank;
     bonusStars: number;
     isNewBest: boolean;
+    goldMissionReward: { title: string; rewardStars: number } | null;
   } {
-    const { medal, bonusStars } = computeJourneyMedal(elapsedSeconds, score);
-    let isNewBest = false;
+    const { medal, bonusStars } = computeStageMedal(stage, elapsedSeconds);
+    const roundedTime = Math.round(elapsedSeconds * 10) / 10;
 
-    if (score > this.state.bestScore) {
-      this.state.bestScore = score;
+    const prevRec: StageRecord = this.state.stageRecords[stage.id] ?? {
+      bestMedal: 'none',
+      bestTimeSeconds: null,
+      bestScore: 0,
+    };
+
+    let isNewBest = false;
+    if (score > prevRec.bestScore) {
+      prevRec.bestScore = score;
       isNewBest = true;
     }
-    if (this.state.bestTimeSeconds === null || elapsedSeconds < this.state.bestTimeSeconds) {
-      this.state.bestTimeSeconds = Math.round(elapsedSeconds * 10) / 10;
+    if (prevRec.bestTimeSeconds === null || roundedTime < prevRec.bestTimeSeconds) {
+      prevRec.bestTimeSeconds = roundedTime;
       isNewBest = true;
     }
+    if (MEDAL_ORDER[medal] > MEDAL_ORDER[prevRec.bestMedal]) {
+      prevRec.bestMedal = medal;
+    }
+    this.state.stageRecords[stage.id] = prevRec;
+
+    // Unlock the next progressive stage!
+    if (stage.number >= this.state.unlockedStages && stage.number < STAGES.length) {
+      this.state.unlockedStages = stage.number + 1;
+    }
+
+    // Global bests
+    if (score > this.state.bestScore) this.state.bestScore = score;
     if (MEDAL_ORDER[medal] > MEDAL_ORDER[this.state.bestMedal]) {
       this.state.bestMedal = medal;
     }
+    if (this.state.bestTimeSeconds === null || roundedTime < this.state.bestTimeSeconds) {
+      this.state.bestTimeSeconds = roundedTime;
+    }
+
     this.state.completedRuns += 1;
     this.state.starBank += bonusStars;
-    this.save();
 
-    return { medal, bonusStars, isNewBest };
+    let goldMissionReward: { title: string; rewardStars: number } | null = null;
+    if (medal === 'gold') {
+      const m = this.progressMission('gold_aviator', 1, 'max');
+      if (m) {
+        goldMissionReward = { title: m.title, rewardStars: m.rewardStars };
+      }
+    }
+
+    this.save();
+    return { medal, bonusStars, isNewBest, goldMissionReward };
   }
 }

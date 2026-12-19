@@ -1,5 +1,7 @@
 node_modules
 dist
+dist-crazygames
 paper-drift-itch.zip
+paper-drift-crazygames.zip
 .DS_Store
 *.log

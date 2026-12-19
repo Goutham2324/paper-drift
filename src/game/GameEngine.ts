@@ -28,6 +28,7 @@ import { FlightInput, FlightPhysics } from './FlightPhysics';
 import { WorldBuilder } from './WorldBuilder';
 import { ProgressionStore } from './ProgressionStore';
 import { portalSDK } from './PortalSDK';
+import { getStageById, STAGES, StageSpec } from './Stages';
 
 interface SparkBurst {
   points: THREE.Points;
@@ -74,11 +75,16 @@ export class GameEngine {
   private nearMissFlash = 0;
   private elapsedSeconds = 0;
   private crashReason = '';
+  private activeStage: StageSpec = STAGES[0];
   private runMedal: MedalRank = 'none';
   private runBonusStars = 0;
+  private runStarsDoubled = false;
   private isNewBest = false;
   private zoneBannerText: string | null = null;
   private zoneBannerTimer = 0;
+  private missionToast: string | null = null;
+  private missionToastTimer = 0;
+  private wasInThermal = false;
 
   private lastCheckpointPos: [number, number, number] = [...ZONES.bedroom.spawnPos];
   private lastCheckpointYaw = 0;
@@ -212,7 +218,7 @@ export class GameEngine {
     this.physics.applyToObject(this.plane.group);
 
     this.ready = true;
-    portalSDK.loadingFinished();
+    void portalSDK.loadingFinished();
     this.onAssetsReady?.();
     this.emitHud();
 
@@ -237,7 +243,7 @@ export class GameEngine {
 
   // -------------------- Public Controls for React UI --------------------
 
-  startGame(mode: GameMode, startZone: ZoneId = 'bedroom'): void {
+  startGame(mode: GameMode, startZone: ZoneId = 'bedroom', stageId?: string): void {
     if (!this.ready) return;
     this.audio.init();
     this.mode = mode;
@@ -250,22 +256,78 @@ export class GameEngine {
     this.crashReason = '';
     this.runMedal = 'none';
     this.runBonusStars = 0;
+    this.runStarsDoubled = false;
     this.isNewBest = false;
+    this.wasInThermal = false;
     this.applyProgressionTuning();
+
+    let launchZone = startZone;
+    if (mode === 'journey') {
+      const chosen = stageId ? getStageById(stageId) : this.activeStage;
+      this.activeStage = chosen;
+      launchZone = chosen.startZone;
+      this.setMood(chosen.mood);
+      this.world.loadStageRings(chosen.rings);
+    } else {
+      this.world.loadStageRings(STAGES[3].rings);
+    }
     this.world.resetCollectibles();
 
-    const z = ZONES[startZone];
-    this.currentZone = startZone;
+    const z = ZONES[launchZone];
+    this.currentZone = launchZone;
     this.lastCheckpointPos = [...z.spawnPos];
     this.lastCheckpointYaw = z.spawnYaw;
     this.physics.reset(z.spawnPos, z.spawnYaw);
     this.physics.applyToObject(this.plane.group);
     this.plane.resetTrails();
     this.snapCameraBehindPlane();
-    this.showZoneBanner(`${z.name} — ${z.subtitle}`);
-    this.audio.setZone(startZone);
+    const banner =
+      mode === 'journey'
+        ? `Stage ${this.activeStage.number} · ${this.activeStage.name}`
+        : `${z.name} — ${z.subtitle}`;
+    this.showZoneBanner(banner);
+    this.audio.setZone(launchZone);
     portalSDK.gameplayStart();
     this.emitHud();
+  }
+
+  async playNextStage(): Promise<void> {
+    if (!this.ready) return;
+    const idx = STAGES.findIndex((s) => s.id === this.activeStage.id);
+    const next = STAGES[idx + 1] ?? STAGES[0];
+    this.userMutedBeforeAd = this.audio.isMuted();
+    await portalSDK.requestMidgameBreak((mute) => {
+      this.audio.setMuted(mute ? true : this.userMutedBeforeAd);
+    });
+    this.startGame('journey', next.startZone, next.id);
+  }
+
+  async restartCurrentRun(): Promise<void> {
+    if (!this.ready) return;
+    if (this.phase === 'completed') {
+      this.userMutedBeforeAd = this.audio.isMuted();
+      await portalSDK.requestMidgameBreak((mute) => {
+        this.audio.setMuted(mute ? true : this.userMutedBeforeAd);
+      });
+    }
+    this.startGame(this.mode, this.activeStage.startZone, this.activeStage.id);
+  }
+
+  async doubleRunBonusStars(): Promise<boolean> {
+    if (this.runStarsDoubled || this.runBonusStars <= 0) return false;
+    this.audio.init();
+    this.userMutedBeforeAd = this.audio.isMuted();
+    const granted = await portalSDK.requestRewardedBonus((mute) => {
+      this.audio.setMuted(mute ? true : this.userMutedBeforeAd);
+    });
+    if (granted) {
+      this.progression.addStars(this.runBonusStars);
+      this.runStarsDoubled = true;
+      this.audio.playRingChime(6, true);
+      portalSDK.happytime();
+      this.emitHud();
+    }
+    return granted;
   }
 
   // -------------------- Hangar & Portal SDK Controls --------------------
@@ -537,6 +599,12 @@ export class GameEngine {
         this.zoneBannerText = null;
       }
     }
+    if (this.missionToastTimer > 0) {
+      this.missionToastTimer -= dt;
+      if (this.missionToastTimer <= 0) {
+        this.missionToast = null;
+      }
+    }
 
     if (this.phase === 'playing') {
       this.stepPlaying(dt);
@@ -624,6 +692,23 @@ export class GameEngine {
       this.score += 75;
       this.audio.playNearMiss();
       this.spawnSparkBurst(this.physics.position, '#8ef5e4', 18);
+      this.triggerMission('daredevil_skim', 1, 'add');
+    }
+
+    // Track entering a thermal updraft for the Thermal Rider mission
+    if (events.inThermal && !this.wasInThermal) {
+      this.triggerMission('thermal_rider', 1, 'add');
+    }
+    this.wasInThermal = events.inThermal;
+
+    // Detect daring flight UNDERNEATH the Golden Suspension Bridge deck (Z ≈ -215, Y < 11, |X| < 23)!
+    if (
+      Math.abs(this.physics.position.z - -215) < 5.5 &&
+      Math.abs(this.physics.position.x) < 23 &&
+      this.physics.position.y > 1.2 &&
+      this.physics.position.y < 10.6
+    ) {
+      this.triggerMission('bridge_underpass', 1, 'max');
     }
 
     if (events.crashed) {
@@ -671,17 +756,27 @@ export class GameEngine {
         this.lastCheckpointYaw = ring.checkpointYaw;
         this.audio.playRingChime(this.combo, !!ring.isGate);
         this.spawnSparkBurst(ring.position, ring.isGate ? '#ff9f43' : '#ffd166', 32);
+        this.triggerMission('ring_streak', this.combo, 'max');
         if (ring.isGate) {
           this.progression.addStars(2);
           portalSDK.happytime();
         }
 
-        // Check journey completion -> award Medal & permanent Star Bank bonus!
+        // Check stage completion -> award Medal, unlock next stage & permanent Star Bank bonus!
         if (this.mode === 'journey' && this.world.rings.every((r) => r.collected)) {
-          const result = this.progression.recordJourneyCompletion(this.elapsedSeconds, this.score);
+          const result = this.progression.recordStageCompletion(
+            this.activeStage,
+            this.elapsedSeconds,
+            this.score
+          );
           this.runMedal = result.medal;
           this.runBonusStars = result.bonusStars;
           this.isNewBest = result.isNewBest;
+          if (result.goldMissionReward) {
+            this.showMissionToast(
+              `Mission Complete: ${result.goldMissionReward.title} (+${result.goldMissionReward.rewardStars} ★)`
+            );
+          }
           this.phase = 'completed';
           portalSDK.happytime();
           portalSDK.gameplayStop();
@@ -701,6 +796,7 @@ export class GameEngine {
         this.physics.boostEnergy = Math.min(100, this.physics.boostEnergy + 28);
         this.audio.playStarSparkle();
         this.spawnSparkBurst(star.position, '#ffe066', 24);
+        this.triggerMission('star_collector', 1, 'add');
       }
     }
 
@@ -725,6 +821,24 @@ export class GameEngine {
   private showZoneBanner(text: string): void {
     this.zoneBannerText = text;
     this.zoneBannerTimer = 3.6;
+  }
+
+  private showMissionToast(text: string): void {
+    this.missionToast = text;
+    this.missionToastTimer = 4.0;
+  }
+
+  private triggerMission(
+    id: Parameters<ProgressionStore['progressMission']>[0],
+    amount: number,
+    mode: 'add' | 'max'
+  ): void {
+    const res = this.progression.progressMission(id, amount, mode);
+    if (res?.completedNow) {
+      this.showMissionToast(`Mission Complete: ${res.title} (+${res.rewardStars} ★)`);
+      this.audio.playRingChime(6, true);
+      portalSDK.happytime();
+    }
   }
 
   private snapCameraBehindPlane(): void {
@@ -911,9 +1025,15 @@ export class GameEngine {
       nextRingPitch,
       elapsedSeconds: this.elapsedSeconds,
       crashReason: this.crashReason,
+      activeStageId: this.activeStage.id,
+      activeStageNumber: this.activeStage.number,
+      activeStageName: this.activeStage.name,
+      hasNextStage: this.activeStage.number < STAGES.length,
       runMedal: this.runMedal,
       runBonusStars: this.runBonusStars,
+      runStarsDoubled: this.runStarsDoubled,
       isNewBest: this.isNewBest,
+      missionToast: this.missionToast,
       progression: this.progression.getSnapshot(),
     });
   }

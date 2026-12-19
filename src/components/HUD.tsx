@@ -58,7 +58,11 @@ export const HUD: React.FC<HUDProps> = ({
       {/* Top Bar */}
       <div className="hud-top">
         <div className="glass-pill hud-zone-card">
-          <span className="hud-zone-kicker">{hud.zoneSubtitle}</span>
+          <span className="hud-zone-kicker">
+            {hud.mode === 'journey'
+              ? `Stage ${hud.activeStageNumber} · ${hud.zoneSubtitle}`
+              : hud.zoneSubtitle}
+          </span>
           <span className="serif hud-zone-title">{hud.zoneName}</span>
           <div className="hud-stats-row mono">
             <span>
@@ -160,6 +164,14 @@ export const HUD: React.FC<HUDProps> = ({
           <span className="serif" style={{ fontSize: 28, color: 'var(--cream)' }}>
             {hud.zoneBannerText}
           </span>
+        </div>
+      )}
+
+      {/* Mission Completion Toast */}
+      {hud.missionToast && (
+        <div key={hud.missionToast} className="mission-toast">
+          <Star size={14} fill="currentColor" style={{ color: 'var(--gold)' }} />
+          <span>{hud.missionToast}</span>
         </div>
       )}
 

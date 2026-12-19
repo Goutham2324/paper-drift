@@ -36,11 +36,17 @@ const INITIAL_HUD: HudSnapshot = {
   nextRingPitch: null,
   elapsedSeconds: 0,
   crashReason: '',
+  activeStageId: 'stage_1_loft',
+  activeStageNumber: 1,
+  activeStageName: 'Morning Loft Warmup',
+  hasNextStage: true,
   runMedal: 'none',
   runBonusStars: 0,
+  runStarsDoubled: false,
   isNewBest: false,
+  missionToast: null,
   progression: {
-    starBank: 5,
+    starBank: 6,
     unlockedPlanes: ['classic'],
     selectedPlane: 'classic',
     unlockedTrails: ['ivory'],
@@ -50,6 +56,17 @@ const INITIAL_HUD: HudSnapshot = {
     bestTimeSeconds: null,
     bestMedal: 'none',
     completedRuns: 0,
+    unlockedStages: 1,
+    stageRecords: {},
+    missionProgress: {
+      thermal_rider: 0,
+      daredevil_skim: 0,
+      star_collector: 0,
+      bridge_underpass: 0,
+      ring_streak: 0,
+      gold_aviator: 0,
+    },
+    completedMissions: [],
   },
 };
 
@@ -80,9 +97,9 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  const handleStart = (mode: GameMode, zone: ZoneId) => {
+  const handleStart = (mode: GameMode, zone: ZoneId, stageId?: string) => {
     setHangarOpen(false);
-    engineRef.current?.startGame(mode, zone);
+    engineRef.current?.startGame(mode, zone, stageId);
   };
 
   const handleMood = (mood: LightingMood) => {
@@ -134,7 +151,9 @@ export const App: React.FC = () => {
             hud={hud}
             onResume={() => engineRef.current?.resume()}
             onRespawn={() => engineRef.current?.respawnAtCheckpoint()}
-            onRestart={() => engineRef.current?.startGame(hud.mode, 'bedroom')}
+            onRestart={() => void engineRef.current?.restartCurrentRun()}
+            onNextStage={() => void engineRef.current?.playNextStage()}
+            onDoubleStars={async () => (await engineRef.current?.doubleRunBonusStars()) ?? false}
             onTitle={() => engineRef.current?.returnToTitle()}
             onOpenHangar={() => setHangarOpen(true)}
           />

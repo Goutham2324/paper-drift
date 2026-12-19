@@ -14,6 +14,7 @@ import {
   WindTunnel,
   ZoneId,
 } from './types';
+import { STAGES, StageRingDef } from './Stages';
 
 /**
  * Orchestrates the entire interconnected 3-zone Paper Plane world:
@@ -34,6 +35,7 @@ export class WorldBuilder {
 
   private animatedUpdaters: Array<(time: number, dt: number) => void> = [];
   private dustMat: THREE.ShaderMaterial;
+  private ringsGroup = new THREE.Group();
 
   constructor(textures: ProceduralTextures, assets: AssetLoader, mood: LightingMood) {
     // Build all 3 connected, seamless zones
@@ -74,8 +76,9 @@ export class WorldBuilder {
     // Build shimmering rising thermal columns for every thermal volume
     this.buildThermalVisuals();
 
-    // Build scenic Golden Flight Ring course & glowing Origami Stars
-    this.buildRingCourse();
+    // Dynamic stage ring container + Origami Stars
+    this.root.add(this.ringsGroup);
+    this.loadStageRings(STAGES[3].rings); // Show full scenic rings on title flyover
     this.buildOrigamiStars();
 
     // Floating sunlit dust motes spanning the entire world
@@ -118,39 +121,20 @@ export class WorldBuilder {
     }
   }
 
-  private buildRingCourse(): void {
-    interface RingSpec {
-      pos: [number, number, number];
-      rotY?: number;
-      radius?: number;
-      zone: ZoneId;
-      isGate?: boolean;
+  loadStageRings(specs: StageRingDef[]): void {
+    // Dispose & clear previous stage rings cleanly
+    while (this.ringsGroup.children.length > 0) {
+      const child = this.ringsGroup.children[0];
+      child.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.geometry.dispose();
+          if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+          else obj.material.dispose();
+        }
+      });
+      this.ringsGroup.remove(child);
     }
-
-    // 16 carefully choreographed, spacious rings with graceful flow curves across all 3 zones!
-    const specs: RingSpec[] = [
-      // ZONE 1: Morning Loft (Bedroom)
-      { pos: [0, 17, 20], zone: 'bedroom' },
-      { pos: [-12, 16, 4], rotY: 0.25, zone: 'bedroom' },
-      { pos: [-28, 19, -12], rotY: -0.35, zone: 'bedroom' }, // invites riding the radiator thermal!
-      { pos: [8, 17, -26], rotY: 0.3, zone: 'bedroom' },
-      { pos: [0, 14.5, -48], radius: 6.2, zone: 'bedroom', isGate: true }, // Open Bedroom -> Office Archway Gate!
-
-      // ZONE 2: Architect's Study (Studio Office)
-      { pos: [-8, 15, -68], rotY: 0.15, zone: 'office' },
-      { pos: [14, 21, -84], rotY: -0.25, zone: 'office' }, // right above the steaming coffee mug!
-      { pos: [18, 22, -106], rotY: 0.25, zone: 'office' },
-      { pos: [-1, 18.5, -118], radius: 4.8, zone: 'office' }, // fly right through/beside the studio shelf!
-      { pos: [6, 17, -138], rotY: -0.15, zone: 'office' },
-      { pos: [0, 18, -156], radius: 7.4, zone: 'office', isGate: true }, // Grand Office -> Miniature City Terrace Gate!
-
-      // ZONE 3: Skyline Diorama (Miniature Metropolis)
-      { pos: [0, 20, -184], zone: 'city' },
-      { pos: [0, 21, -215], radius: 6.8, zone: 'city' }, // soar right between the Suspension Bridge towers!
-      { pos: [-26, 22, -252], rotY: 0.32, zone: 'city' }, // bank over the Monorail toward Central Park!
-      { pos: [-16, 26, -288], rotY: -0.35, zone: 'city' },
-      { pos: [0, 20, -334], radius: 8.2, zone: 'city', isGate: true }, // Grand Observatory Finale Arch!
-    ];
+    this.rings.length = 0;
 
     specs.forEach((s, idx) => {
       const r = s.radius ?? 4.6;
@@ -167,10 +151,12 @@ export class WorldBuilder {
         metalness: 0.6,
       });
 
-      const outerTorus = new THREE.Mesh(new THREE.TorusGeometry(r, s.isGate ? 0.34 : 0.24, 12, 42), torusMat);
+      const outerTorus = new THREE.Mesh(
+        new THREE.TorusGeometry(r, s.isGate ? 0.34 : 0.24, 12, 42),
+        torusMat
+      );
       ringGroup.add(outerTorus);
 
-      // Subtle translucent inner shimmer disc
       const innerMat = new THREE.MeshBasicMaterial({
         color,
         transparent: true,
@@ -181,7 +167,6 @@ export class WorldBuilder {
       const innerDisc = new THREE.Mesh(new THREE.CircleGeometry(r - 0.25, 32), innerMat);
       ringGroup.add(innerDisc);
 
-      // 4 ornamental origami chevrons orbiting the ring
       for (let k = 0; k < 4; k++) {
         const ang = (k / 4) * Math.PI * 2;
         const pip = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), torusMat);
@@ -189,15 +174,14 @@ export class WorldBuilder {
         ringGroup.add(pip);
       }
 
-      this.root.add(ringGroup);
+      this.ringsGroup.add(ringGroup);
 
-      // Checkpoint positioned slightly behind ring facing forward
       const cp = new THREE.Vector3(s.pos[0], s.pos[1] + 1.0, s.pos[2] + 9);
       this.rings.push({
         id: idx,
         position: new THREE.Vector3(s.pos[0], s.pos[1], s.pos[2]),
         rotationY: s.rotY ?? 0,
-        radius: r + 1.35, // generous joyful hit radius!
+        radius: r + 1.35,
         zone: s.zone,
         collected: false,
         isGate: s.isGate,
