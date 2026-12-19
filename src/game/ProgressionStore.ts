@@ -13,6 +13,7 @@ import {
   UpgradeKey,
 } from './types';
 import { STAGES, StageSpec } from './Stages';
+import { portalSDK } from './PortalSDK';
 
 const STORAGE_KEY = 'paper_drift_progression_v2';
 
@@ -81,57 +82,76 @@ export class ProgressionStore {
     this.state = this.load();
   }
 
+  /**
+   * Hydrates cloud save from CrazyGames SDK Data Module once SDK.init() resolves.
+   */
+  syncFromPortal(): void {
+    const cloudRaw = portalSDK.readCloudData(STORAGE_KEY);
+    if (!cloudRaw) return;
+    try {
+      const parsed = JSON.parse(cloudRaw) as Partial<ProgressionState>;
+      this.state = this.mergeParsed(parsed);
+    } catch {
+      // Keep local state if cloud payload is invalid
+    }
+  }
+
+  private mergeParsed(parsed: Partial<ProgressionState>): ProgressionState {
+    return {
+      starBank: typeof parsed.starBank === 'number' ? parsed.starBank : DEFAULT_STATE.starBank,
+      unlockedPlanes:
+        Array.isArray(parsed.unlockedPlanes) && parsed.unlockedPlanes.length > 0
+          ? (parsed.unlockedPlanes as PlaneId[])
+          : ['classic'],
+      selectedPlane: parsed.selectedPlane ?? 'classic',
+      unlockedTrails:
+        Array.isArray(parsed.unlockedTrails) && parsed.unlockedTrails.length > 0
+          ? (parsed.unlockedTrails as TrailId[])
+          : ['ivory'],
+      selectedTrail: parsed.selectedTrail ?? 'ivory',
+      upgrades: {
+        lift: parsed.upgrades?.lift ?? 0,
+        draft: parsed.upgrades?.draft ?? 0,
+        speed: parsed.upgrades?.speed ?? 0,
+      },
+      bestScore: typeof parsed.bestScore === 'number' ? parsed.bestScore : 0,
+      bestTimeSeconds: typeof parsed.bestTimeSeconds === 'number' ? parsed.bestTimeSeconds : null,
+      bestMedal: parsed.bestMedal ?? 'none',
+      completedRuns: typeof parsed.completedRuns === 'number' ? parsed.completedRuns : 0,
+      unlockedStages:
+        typeof parsed.unlockedStages === 'number'
+          ? Math.max(1, Math.min(STAGES.length, parsed.unlockedStages))
+          : 1,
+      stageRecords:
+        parsed.stageRecords && typeof parsed.stageRecords === 'object' ? parsed.stageRecords : {},
+      missionProgress: {
+        ...DEFAULT_MISSIONS,
+        ...(parsed.missionProgress ?? {}),
+      },
+      completedMissions: Array.isArray(parsed.completedMissions)
+        ? (parsed.completedMissions as MissionId[])
+        : [],
+    };
+  }
+
   private load(): ProgressionState {
     try {
       const raw =
+        portalSDK.readCloudData(STORAGE_KEY) ||
         window.localStorage.getItem(STORAGE_KEY) ||
         window.localStorage.getItem('paper_drift_progression_v1');
       if (!raw) return this.cloneState(DEFAULT_STATE);
-      const parsed = JSON.parse(raw) as Partial<ProgressionState>;
-      return {
-        starBank: typeof parsed.starBank === 'number' ? parsed.starBank : DEFAULT_STATE.starBank,
-        unlockedPlanes:
-          Array.isArray(parsed.unlockedPlanes) && parsed.unlockedPlanes.length > 0
-            ? (parsed.unlockedPlanes as PlaneId[])
-            : ['classic'],
-        selectedPlane: parsed.selectedPlane ?? 'classic',
-        unlockedTrails:
-          Array.isArray(parsed.unlockedTrails) && parsed.unlockedTrails.length > 0
-            ? (parsed.unlockedTrails as TrailId[])
-            : ['ivory'],
-        selectedTrail: parsed.selectedTrail ?? 'ivory',
-        upgrades: {
-          lift: parsed.upgrades?.lift ?? 0,
-          draft: parsed.upgrades?.draft ?? 0,
-          speed: parsed.upgrades?.speed ?? 0,
-        },
-        bestScore: typeof parsed.bestScore === 'number' ? parsed.bestScore : 0,
-        bestTimeSeconds: typeof parsed.bestTimeSeconds === 'number' ? parsed.bestTimeSeconds : null,
-        bestMedal: parsed.bestMedal ?? 'none',
-        completedRuns: typeof parsed.completedRuns === 'number' ? parsed.completedRuns : 0,
-        unlockedStages:
-          typeof parsed.unlockedStages === 'number'
-            ? Math.max(1, Math.min(STAGES.length, parsed.unlockedStages))
-            : 1,
-        stageRecords: parsed.stageRecords && typeof parsed.stageRecords === 'object'
-          ? parsed.stageRecords
-          : {},
-        missionProgress: {
-          ...DEFAULT_MISSIONS,
-          ...(parsed.missionProgress ?? {}),
-        },
-        completedMissions: Array.isArray(parsed.completedMissions)
-          ? (parsed.completedMissions as MissionId[])
-          : [],
-      };
+      return this.mergeParsed(JSON.parse(raw) as Partial<ProgressionState>);
     } catch {
       return this.cloneState(DEFAULT_STATE);
     }
   }
 
   private save(): void {
+    const serialized = JSON.stringify(this.state);
+    portalSDK.writeCloudData(STORAGE_KEY, serialized);
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state));
+      window.localStorage.setItem(STORAGE_KEY, serialized);
     } catch {
       // Sandboxed iframe fallback
     }

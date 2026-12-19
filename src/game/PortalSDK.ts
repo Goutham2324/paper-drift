@@ -4,14 +4,27 @@
  * cleanly with zero runtime errors on Cloudflare Pages, GitHub Pages, or itch.io.
  */
 
+interface CrazyGamesSettings {
+  muteAudio?: boolean;
+  disableChat?: boolean;
+}
+
 interface CrazyGamesSDK {
   init?: () => Promise<void>;
+  data?: {
+    getItem?: (key: string) => string | null;
+    setItem?: (key: string, value: string) => void;
+    removeItem?: (key: string) => void;
+  };
   game?: {
     gameplayStart?: () => void;
     gameplayStop?: () => void;
     happytime?: () => void;
     loadingStart?: () => void;
     loadingStop?: () => void;
+    settings?: CrazyGamesSettings;
+    addSettingsChangeListener?: (cb: (settings: CrazyGamesSettings) => void) => void;
+    removeSettingsChangeListener?: (cb: (settings: CrazyGamesSettings) => void) => void;
   };
   ad?: {
     requestAd?: (
@@ -47,6 +60,8 @@ class PortalSDKBridge {
   private provider: PortalProvider = 'standalone';
   private initPromise: Promise<void> | null = null;
   private isGameplayActive = false;
+  private portalMuteAudio = false;
+  private muteListeners = new Set<(muted: boolean) => void>();
 
   init(): Promise<void> {
     if (this.initPromise) return this.initPromise;
@@ -58,6 +73,13 @@ class PortalSDKBridge {
           // CrazyGames SDK v3 requires awaiting init() before calling any module
           await window.CrazyGames.SDK.init?.();
           window.CrazyGames.SDK.game?.loadingStart?.();
+
+          // Subscribe to CrazyGames platform muteAudio setting
+          const initialMute = Boolean(window.CrazyGames.SDK.game?.settings?.muteAudio);
+          this.setPortalMute(initialMute);
+          window.CrazyGames.SDK.game?.addSettingsChangeListener?.((settings) => {
+            this.setPortalMute(Boolean(settings?.muteAudio));
+          });
         } catch {
           this.provider = 'standalone';
         }
@@ -72,6 +94,46 @@ class PortalSDKBridge {
     })();
 
     return this.initPromise;
+  }
+
+  private setPortalMute(muted: boolean): void {
+    this.portalMuteAudio = muted;
+    for (const cb of this.muteListeners) {
+      cb(muted);
+    }
+  }
+
+  isPortalAudioMuted(): boolean {
+    return this.portalMuteAudio;
+  }
+
+  onPortalMuteChange(cb: (muted: boolean) => void): () => void {
+    this.muteListeners.add(cb);
+    cb(this.portalMuteAudio);
+    return () => {
+      this.muteListeners.delete(cb);
+    };
+  }
+
+  readCloudData(key: string): string | null {
+    try {
+      if (this.provider === 'crazygames' && window.CrazyGames?.SDK?.data?.getItem) {
+        return window.CrazyGames.SDK.data.getItem(key);
+      }
+    } catch {
+      // Data module disabled or unavailable; caller falls back to localStorage
+    }
+    return null;
+  }
+
+  writeCloudData(key: string, value: string): void {
+    try {
+      if (this.provider === 'crazygames' && window.CrazyGames?.SDK?.data?.setItem) {
+        window.CrazyGames.SDK.data.setItem(key, value);
+      }
+    } catch {
+      // Ignore if data module disabled in standalone QA
+    }
   }
 
   getProvider(): PortalProvider {

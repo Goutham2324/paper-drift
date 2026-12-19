@@ -92,7 +92,8 @@ export class GameEngine {
   private keys = new Set<string>();
   private mouseNorm = { x: 0, y: 0 };
   private touchInput: FlightInput = { pitch: 0, turn: 0, boost: false };
-  private userMutedBeforeAd = false;
+  private userMutedPref = false;
+  private unsubPortalMute: (() => void) | null = null;
 
   private camPos = new THREE.Vector3(0, 22, 46);
   private camLook = new THREE.Vector3(0, 17, 20);
@@ -166,8 +167,11 @@ export class GameEngine {
     window.addEventListener('mousemove', this.handleMouseMove);
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
 
-    // 6. Initialize Portal SDK & preload all 13 Headless Blender GLB models
-    void portalSDK.init();
+    // 6. Subscribe to CrazyGames platform muteAudio & preload assets
+    this.unsubPortalMute = portalSDK.onPortalMuteChange((portalMuted) => {
+      this.audio.setMuted(portalMuted || this.userMutedPref);
+      this.emitHud();
+    });
     void this.initWorldAsync();
   }
 
@@ -198,8 +202,11 @@ export class GameEngine {
   }
 
   private async initWorldAsync(): Promise<void> {
-    await this.assets.preloadAll();
+    await Promise.all([portalSDK.init(), this.assets.preloadAll()]);
     if (this.disposed) return;
+
+    this.progression.syncFromPortal();
+    this.audio.setMuted(portalSDK.isPortalAudioMuted() || this.userMutedPref);
 
     this.world = new WorldBuilder(this.textures, this.assets, this.mood);
     this.scene.add(this.world.root);
@@ -295,9 +302,8 @@ export class GameEngine {
     if (!this.ready) return;
     const idx = STAGES.findIndex((s) => s.id === this.activeStage.id);
     const next = STAGES[idx + 1] ?? STAGES[0];
-    this.userMutedBeforeAd = this.audio.isMuted();
     await portalSDK.requestMidgameBreak((mute) => {
-      this.audio.setMuted(mute ? true : this.userMutedBeforeAd);
+      this.audio.setMuted(mute || portalSDK.isPortalAudioMuted() || this.userMutedPref);
     });
     this.startGame('journey', next.startZone, next.id);
   }
@@ -305,9 +311,8 @@ export class GameEngine {
   async restartCurrentRun(): Promise<void> {
     if (!this.ready) return;
     if (this.phase === 'completed') {
-      this.userMutedBeforeAd = this.audio.isMuted();
       await portalSDK.requestMidgameBreak((mute) => {
-        this.audio.setMuted(mute ? true : this.userMutedBeforeAd);
+        this.audio.setMuted(mute || portalSDK.isPortalAudioMuted() || this.userMutedPref);
       });
     }
     this.startGame(this.mode, this.activeStage.startZone, this.activeStage.id);
@@ -316,9 +321,8 @@ export class GameEngine {
   async doubleRunBonusStars(): Promise<boolean> {
     if (this.runStarsDoubled || this.runBonusStars <= 0) return false;
     this.audio.init();
-    this.userMutedBeforeAd = this.audio.isMuted();
     const granted = await portalSDK.requestRewardedBonus((mute) => {
-      this.audio.setMuted(mute ? true : this.userMutedBeforeAd);
+      this.audio.setMuted(mute || portalSDK.isPortalAudioMuted() || this.userMutedPref);
     });
     if (granted) {
       this.progression.addStars(this.runBonusStars);
@@ -367,9 +371,8 @@ export class GameEngine {
 
   async claimRewardedStarBonus(): Promise<boolean> {
     this.audio.init();
-    this.userMutedBeforeAd = this.audio.isMuted();
     const granted = await portalSDK.requestRewardedBonus((mute) => {
-      this.audio.setMuted(mute ? true : this.userMutedBeforeAd);
+      this.audio.setMuted(mute || portalSDK.isPortalAudioMuted() || this.userMutedPref);
     });
     if (granted) {
       this.progression.addStars(15);
@@ -484,7 +487,9 @@ export class GameEngine {
 
   toggleMute(): void {
     this.audio.init();
-    this.audio.setMuted(!this.audio.isMuted());
+    this.userMutedPref = !this.userMutedPref;
+    // CrazyGames platform muteAudio takes priority over in-game toggle
+    this.audio.setMuted(portalSDK.isPortalAudioMuted() || this.userMutedPref);
     this.emitHud();
   }
 
@@ -542,13 +547,12 @@ export class GameEngine {
 
   private handleVisibilityChange = (): void => {
     if (document.hidden) {
-      this.userMutedBeforeAd = this.audio.isMuted();
       this.audio.setMuted(true);
       if (this.phase === 'playing') {
         this.pause();
       }
     } else {
-      this.audio.setMuted(this.userMutedBeforeAd);
+      this.audio.setMuted(portalSDK.isPortalAudioMuted() || this.userMutedPref);
     }
   };
 
@@ -1046,6 +1050,7 @@ export class GameEngine {
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('mousemove', this.handleMouseMove);
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    this.unsubPortalMute?.();
     portalSDK.gameplayStop();
     this.audio.dispose();
     this.textures.dispose();
