@@ -988,6 +988,146 @@ body,
 }
 
 /* ---------------- Stages & Missions ---------------- */
+.start-card.clean-start {
+  width: min(468px, 92vw);
+  padding: 26px 28px 22px;
+  gap: 16px;
+  background: rgba(13, 17, 25, 0.68);
+}
+
+.clean-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.clean-header .title-heading {
+  font-size: clamp(40px, 5vw, 52px);
+  margin-top: 0;
+}
+
+.clean-tagline {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+.clean-badges {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  padding-top: 4px;
+}
+
+.mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 244, 224, 0.1);
+  gap: 4px;
+}
+
+.mode-tab {
+  appearance: none;
+  border: none;
+  border-radius: 9px;
+  padding: 8px 12px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+
+.mode-tab:hover {
+  color: var(--cream);
+}
+
+.mode-tab.active {
+  background: rgba(255, 209, 102, 0.18);
+  color: var(--gold);
+  box-shadow: inset 0 0 0 1px rgba(255, 209, 102, 0.4);
+}
+
+.freeflight-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.pill-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.mini-pill-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 244, 224, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--cream);
+  border-radius: 10px;
+  padding: 9px 10px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: all 140ms ease;
+}
+
+.mini-pill-btn:hover {
+  background: rgba(255, 255, 255, 0.11);
+}
+
+.mini-pill-btn.selected {
+  background: rgba(255, 209, 102, 0.18);
+  border-color: rgba(255, 209, 102, 0.65);
+  color: var(--gold);
+}
+
+.stage-star-hint {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--gold);
+  opacity: 0.9;
+}
+
+.clean-footer-hints {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 244, 224, 0.1);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.clean-footer-hints > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.active-plane-tag {
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.03em;
+}
+
 .mission-mini-pill {
   display: inline-flex;
   align-items: center;

@@ -130,9 +130,9 @@ export const HangarModal: React.FC<HangarModalProps> = ({
 
         {/* Scrollable Hangar Body */}
         <div className="hangar-scroll">
-          {/* 1. Blender-Sculpted Origami Planes */}
+          {/* 1. Sculpted Origami Fleet */}
           <div className="hangar-section">
-            <span className="option-label">Origami Aircraft (Blender PBR Fleet)</span>
+            <span className="option-label">Origami Fleet</span>
             <div className="planes-grid">
               {PLANE_CATALOG.map((plane) => {
                 const unlocked = progression.unlockedPlanes.includes(plane.id);

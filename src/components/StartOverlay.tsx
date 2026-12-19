@@ -3,7 +3,6 @@ import {
   Award,
   Lock,
   Play,
-  Sparkles,
   Star,
   Sun,
   Sunset,
@@ -61,147 +60,131 @@ export const StartOverlay: React.FC<StartOverlayProps> = ({
 
   return (
     <div className="overlay-backdrop">
-      <div className="glass-card start-card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+      <div className="glass-card start-card clean-start">
+        {/* Clean Header — No Tech Stack Clutter */}
+        <div className="clean-header">
           <div>
-            <span className="title-kicker">
-              <Sparkles size={13} />
-              3D Origami Flight World
-            </span>
             <h1 className="serif title-heading">Paper Drift</h1>
+            <p className="clean-tagline">Glide across bedrooms, studios &amp; miniature skies</p>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
-            <div className="star-bank-pill mono">
-              <Star size={14} fill="currentColor" />
+          <div className="clean-badges">
+            <div className="star-bank-pill mono" title="Hangar Star Bank">
+              <Star size={13} fill="currentColor" />
               <span>{progression.starBank}</span>
             </div>
-            <div className="mission-mini-pill mono">
+            <div className="mission-mini-pill mono" title="Completed Missions">
               <Target size={11} />
-              Missions {missionsDone}/{MISSION_CATALOG.length}
+              <span>
+                {missionsDone}/{MISSION_CATALOG.length}
+              </span>
             </div>
           </div>
         </div>
 
-        {/* Mode Switch */}
-        <div className="option-group">
-          <div className="segmented-row two-col">
-            <button
-              className={`seg-btn ${mode === 'journey' ? 'selected' : ''}`}
-              onClick={() => setMode('journey')}
-            >
-              <span>5-Stage Career</span>
-              <span className="seg-sub">Earn medals, stars &amp; unlock stages</span>
-            </button>
-            <button
-              className={`seg-btn ${mode === 'freeflight' ? 'selected' : ''}`}
-              onClick={() => setMode('freeflight')}
-            >
-              <span>Endless Free Flight</span>
-              <span className="seg-sub">Explore all 3 worlds freely</span>
-            </button>
-          </div>
+        {/* Sleek Mode Pill Tabs */}
+        <div className="mode-tabs">
+          <button
+            className={`mode-tab ${mode === 'journey' ? 'active' : ''}`}
+            onClick={() => setMode('journey')}
+          >
+            Stages
+          </button>
+          <button
+            className={`mode-tab ${mode === 'freeflight' ? 'active' : ''}`}
+            onClick={() => setMode('freeflight')}
+          >
+            Free Flight
+          </button>
         </div>
 
-        {/* Progressive 5-Stage Selector OR Free Flight Zone Picker */}
+        {/* Stage Picker OR Free Flight Controls */}
         {mode === 'journey' ? (
-          <div className="option-group">
-            <span className="option-label">Select Stage ({progression.unlockedStages}/{STAGES.length} Unlocked)</span>
-            <div className="stages-list">
-              {STAGES.map((stage) => {
-                const unlocked = stage.number <= progression.unlockedStages;
-                const rec = progression.stageRecords[stage.id];
-                const isSelected = selectedStageId === stage.id;
-                return (
-                  <button
-                    key={stage.id}
-                    className={`stage-row-btn ${isSelected ? 'selected' : ''} ${!unlocked ? 'locked' : ''}`}
-                    disabled={!unlocked}
-                    onClick={() => {
-                      setSelectedStageId(stage.id);
-                      onChangeMood(stage.mood);
-                    }}
-                  >
-                    <span className="stage-num mono">{stage.number}</span>
-                    <div className="stage-info">
-                      <span className="stage-title">{stage.name}</span>
-                      <span className="seg-sub">{stage.subtitle}</span>
-                    </div>
-                    <div className="stage-right mono">
-                      {!unlocked ? (
-                        <Lock size={14} style={{ color: 'var(--muted)' }} />
-                      ) : rec && rec.bestMedal !== 'none' ? (
-                        <span className={`medal-chip ${rec.bestMedal}`}>
-                          <Award size={11} />
-                          {formatTime(rec.bestTimeSeconds)}
-                        </span>
-                      ) : (
-                        <span style={{ fontSize: 11, color: 'var(--gold)' }}>
-                          +{stage.goldBonusStars} ★
-                        </span>
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+          <div className="stages-list">
+            {STAGES.map((stage) => {
+              const unlocked = stage.number <= progression.unlockedStages;
+              const rec = progression.stageRecords[stage.id];
+              const isSelected = selectedStageId === stage.id;
+              return (
+                <button
+                  key={stage.id}
+                  className={`stage-row-btn ${isSelected ? 'selected' : ''} ${!unlocked ? 'locked' : ''}`}
+                  disabled={!unlocked}
+                  onClick={() => {
+                    setSelectedStageId(stage.id);
+                    onChangeMood(stage.mood);
+                  }}
+                >
+                  <span className="stage-num mono">{stage.number}</span>
+                  <div className="stage-info">
+                    <span className="stage-title">{stage.name}</span>
+                  </div>
+                  <div className="stage-right mono">
+                    {!unlocked ? (
+                      <Lock size={13} style={{ color: 'var(--muted)' }} />
+                    ) : rec && rec.bestMedal !== 'none' ? (
+                      <span className={`medal-chip ${rec.bestMedal}`}>
+                        <Award size={11} />
+                        {formatTime(rec.bestTimeSeconds)}
+                      </span>
+                    ) : (
+                      <span className="stage-star-hint">+{stage.goldBonusStars} ★</span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
           </div>
         ) : (
-          <>
+          <div className="freeflight-panel">
             <div className="option-group">
-              <span className="option-label">Launch From</span>
-              <div className="segmented-row">
+              <span className="option-label">World</span>
+              <div className="pill-row">
                 {(
                   [
-                    ['bedroom', 'Morning Loft', 'Bedroom'],
-                    ['office', "Architect's Study", 'Office'],
-                    ['city', 'Skyline Diorama', 'Mini City'],
-                  ] as [ZoneId, string, string][]
-                ).map(([id, title, sub]) => (
+                    ['bedroom', 'Bedroom'],
+                    ['office', 'Studio'],
+                    ['city', 'Mini City'],
+                  ] as [ZoneId, string][]
+                ).map(([id, label]) => (
                   <button
                     key={id}
-                    className={`seg-btn ${freeZone === id ? 'selected' : ''}`}
+                    className={`mini-pill-btn ${freeZone === id ? 'selected' : ''}`}
                     onClick={() => setFreeZone(id)}
                   >
-                    <span>{title}</span>
-                    <span className="seg-sub">{sub}</span>
+                    {label}
                   </button>
                 ))}
               </div>
             </div>
 
             <div className="option-group">
-              <span className="option-label">Atmosphere</span>
-              <div className="segmented-row">
+              <span className="option-label">Sky</span>
+              <div className="pill-row">
                 <button
-                  className={`seg-btn ${mood === 'morning' ? 'selected' : ''}`}
+                  className={`mini-pill-btn ${mood === 'morning' ? 'selected' : ''}`}
                   onClick={() => onChangeMood('morning')}
                 >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    <Sun size={14} /> Morning
-                  </span>
+                  <Sun size={13} /> Morning
                 </button>
                 <button
-                  className={`seg-btn ${mood === 'golden' ? 'selected' : ''}`}
+                  className={`mini-pill-btn ${mood === 'golden' ? 'selected' : ''}`}
                   onClick={() => onChangeMood('golden')}
                 >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    <Sunset size={14} /> Golden
-                  </span>
+                  <Sunset size={13} /> Golden
                 </button>
                 <button
-                  className={`seg-btn ${mood === 'twilight' ? 'selected' : ''}`}
+                  className={`mini-pill-btn ${mood === 'twilight' ? 'selected' : ''}`}
                   onClick={() => onChangeMood('twilight')}
                 >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    <Moon size={14} /> Twilight
-                  </span>
+                  <Moon size={13} /> Twilight
                 </button>
               </div>
             </div>
-          </>
+          </div>
         )}
 
+        {/* Primary Play + Hangar Actions */}
         <div className="start-actions-row">
           <button
             className="cta-btn"
@@ -215,12 +198,12 @@ export const StartOverlay: React.FC<StartOverlayProps> = ({
               )
             }
           >
-            <Play size={17} fill="currentColor" />
+            <Play size={16} fill="currentColor" />
             {ready
               ? mode === 'journey'
-                ? `Play Stage ${selectedStage.number} · ${activePlane.name}`
-                : `Free Fly · ${activePlane.name}`
-              : 'Loading 3D World...'}
+                ? `Play Stage ${selectedStage.number}`
+                : 'Take Flight'
+              : 'Loading...'}
           </button>
           <button className="secondary-btn" disabled={!ready} onClick={onOpenHangar}>
             <Wrench size={15} />
@@ -228,19 +211,20 @@ export const StartOverlay: React.FC<StartOverlayProps> = ({
           </button>
         </div>
 
-        <div className="controls-legend">
-          <div className="legend-item">
-            <span className="kbd">W / S</span> or <span className="kbd">↑ / ↓</span> Climb &amp; Dive
-          </div>
-          <div className="legend-item">
-            <span className="kbd">A / D</span> or <span className="kbd">← / →</span> Bank &amp; Turn
-          </div>
-          <div className="legend-item">
-            <span className="kbd">Space</span> Wing-Tuck Draft Boost
-          </div>
-          <div className="legend-item">
-            <span className="kbd">C</span> Cam · <span className="kbd">M</span> Mouse · <span className="kbd">1-3</span> Zones
-          </div>
+        {/* Single-Line Clean Key Hints (Zero Wrapping) */}
+        <div className="clean-footer-hints">
+          <span>
+            <span className="kbd">WASD</span> / <span className="kbd">Arrows</span> Fly
+          </span>
+          <span>
+            <span className="kbd">Space</span> Boost
+          </span>
+          <span>
+            <span className="kbd">C</span> Cam
+          </span>
+          <span className="active-plane-tag" style={{ color: activePlane.accent }}>
+            {activePlane.name}
+          </span>
         </div>
       </div>
     </div>
