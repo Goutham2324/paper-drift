@@ -220,24 +220,84 @@ export const HUD: React.FC<HUDProps> = ({
           </div>
         </div>
 
-        {/* Fast-Travel World Switcher */}
-        <div className="glass-pill zone-warp-bar">
-          {(
-            [
-              ['bedroom', '1 Loft'],
-              ['office', '2 Study'],
-              ['city', '3 Skyline'],
-            ] as [ZoneId, string][]
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              className={`icon-btn ${hud.zone === id ? 'active' : ''}`}
-              onClick={() => onTeleportZone(id)}
-              title={`Fly to ${label}`}
-            >
-              {label}
-            </button>
-          ))}
+        {/* Fast-Travel World Switcher + Explorable India Landmark Radar */}
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8 }}>
+          {hud.zone === 'city' && (() => {
+            // Maps world X ∈ [-360..360], Z ∈ [-790..-140] onto a compact 136x118 SVG map
+            const mapX = (wx: number) => Math.max(6, Math.min(130, 68 + (wx / 360) * 58));
+            const mapY = (wz: number) => Math.max(8, Math.min(110, 108 - (( -140 - wz ) / 650) * 98));
+            const landmarks: Array<{ label: string; x: number; z: number; col: string }> = [
+              { label: 'TAJ', x: 0, z: -690, col: '#fff7e6' },
+              { label: 'DEL', x: -235, z: -690, col: '#f2b880' },
+              { label: 'LOTUS', x: 235, z: -690, col: '#b8f2ff' },
+              { label: 'HYD', x: -260, z: -475, col: '#ffd98e' },
+              { label: 'BOM', x: 265, z: -465, col: '#ffad7a' },
+              { label: 'BLR', x: -104, z: -236, col: '#a8e6a3' },
+            ];
+            const px = mapX(hud.playerX);
+            const py = mapY(hud.playerZ);
+            const deg = (-hud.playerYaw * 180) / Math.PI;
+            return (
+              <div
+                className="glass-pill"
+                style={{
+                  padding: '6px 8px',
+                  borderRadius: 14,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 2,
+                  pointerEvents: 'none',
+                }}
+              >
+                <span className="telemetry-label" style={{ textAlign: 'center', fontSize: 9, letterSpacing: '0.12em' }}>
+                  Explore Map
+                </span>
+                <svg width={136} height={114} viewBox="0 0 136 114">
+                  <rect x={2} y={2} width={132} height={110} rx={10} fill="rgba(14, 48, 76, 0.55)" stroke="rgba(255, 224, 150, 0.25)" />
+                  {/* Bridge marker */}
+                  <line x1={mapX(-44)} y1={mapY(-215)} x2={mapX(44)} y2={mapY(-215)} stroke="#d95b43" strokeWidth={2} />
+                  {landmarks.map((lm) => (
+                    <g key={lm.label} transform={`translate(${mapX(lm.x)}, ${mapY(lm.z)})`}>
+                      <circle r={3} fill={lm.col} />
+                      <text
+                        y={-5}
+                        textAnchor="middle"
+                        fill={lm.col}
+                        fontSize={7.5}
+                        fontWeight={700}
+                        fontFamily="monospace"
+                      >
+                        {lm.label}
+                      </text>
+                    </g>
+                  ))}
+                  {/* Player paper-plane arrow */}
+                  <g transform={`translate(${px}, ${py}) rotate(${deg})`}>
+                    <polygon points="0,-6 4.5,5 0,2.5 -4.5,5" fill="#ffd166" stroke="#1f1612" strokeWidth={0.8} />
+                  </g>
+                </svg>
+              </div>
+            );
+          })()}
+
+          <div className="glass-pill zone-warp-bar">
+            {(
+              [
+                ['bedroom', '1 Loft'],
+                ['office', '2 Study'],
+                ['city', '3 Skyline'],
+              ] as [ZoneId, string][]
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                className={`icon-btn ${hud.zone === id ? 'active' : ''}`}
+                onClick={() => onTeleportZone(id)}
+                title={`Fly to ${label}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
     </div>

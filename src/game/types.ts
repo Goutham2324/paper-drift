@@ -327,5 +327,8 @@ export interface HudSnapshot {
   runStarsDoubled: boolean;
   isNewBest: boolean;
   missionToast: string | null;
+  playerX: number;
+  playerZ: number;
+  playerYaw: number;
   progression: ProgressionState;
 }

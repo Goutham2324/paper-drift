@@ -36,8 +36,10 @@ export function buildOfficeZone(ctx: OfficeBuildContext): void {
 
   const floorMat = new THREE.MeshStandardMaterial({
     map: textures.studioConcrete(),
-    roughness: 0.55,
-    metalness: 0.08,
+    bumpMap: textures.concreteBump(8, 8),
+    bumpScale: 0.08,
+    roughness: 0.52,
+    metalness: 0.1,
   });
   const wallMat = new THREE.MeshStandardMaterial({
     color: '#cfc7ba',
@@ -97,7 +99,7 @@ export function buildOfficeZone(ctx: OfficeBuildContext): void {
   group.add(terraceTop);
   addBoxCollider(colliders, 0, 36, -156, 48, 12, 2.5, 'Terrace Header');
 
-  // Sleek black steel terrace door frame
+  // Sleek black steel terrace door frame + glowing brass terrace bollards welcoming you out
   const doorPostL = new THREE.Mesh(new THREE.BoxGeometry(1.2, 30, 3.2), darkSteelMat);
   doorPostL.position.set(-24, 15, -156);
   const doorPostR = doorPostL.clone();
@@ -105,6 +107,47 @@ export function buildOfficeZone(ctx: OfficeBuildContext): void {
   const doorBeam = new THREE.Mesh(new THREE.BoxGeometry(49.5, 1.4, 3.2), darkSteelMat);
   doorBeam.position.set(0, 30, -156);
   group.add(doorPostL, doorPostR, doorBeam);
+
+  // Dark steel baseboard trim wrapping the studio walls
+  const bbL = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.6, 108), darkSteelMat);
+  bbL.position.set(-52.2, 0.8, -102);
+  const bbR = bbL.clone();
+  bbR.position.x = 52.2;
+  group.add(bbL, bbR);
+
+  // Framed architectural & origami posters along studio walls
+  const addStudioPoster = (variant: 0 | 1 | 2, pos: [number, number, number], rotY: number) => {
+    const pg = new THREE.Group();
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(11.4, 14.0, 0.7), darkSteelMat);
+    const art = new THREE.Mesh(
+      new THREE.PlaneGeometry(10.2, 12.8),
+      new THREE.MeshStandardMaterial({ map: textures.wallPoster(variant), roughness: 0.72 })
+    );
+    art.position.z = 0.38;
+    pg.add(frame, art);
+    pg.position.set(pos[0], pos[1], pos[2]);
+    pg.rotation.y = rotY;
+    group.add(pg);
+  };
+  addStudioPoster(2, [-51.8, 22, -104], Math.PI * 0.5);
+  addStudioPoster(0, [51.8, 22, -74], -Math.PI * 0.5);
+
+  // Glowing brass terrace threshold bollards
+  const bollardBulbMat = new THREE.MeshStandardMaterial({
+    color: '#ffe8a8',
+    emissive: '#ffbe5c',
+    emissiveIntensity: 1.9,
+    roughness: 0.25,
+  });
+  for (const bx of [-21.5, 21.5]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.82, 5.2, 12), darkSteelMat);
+    post.position.set(bx, 2.6, -152.5);
+    const bulb = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 1.3, 12), bollardBulbMat);
+    bulb.position.set(bx, 5.6, -152.5);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.72, 0.45, 12), darkSteelMat);
+    cap.position.set(bx, 6.45, -152.5);
+    group.add(post, bulb, cap);
+  }
 
   // Studio ceiling with glowing skylights & steel trusses
   const ceilingSideL = new THREE.Mesh(new THREE.BoxGeometry(34, 1.5, 108), wallMat);
@@ -304,6 +347,18 @@ export function buildOfficeZone(ctx: OfficeBuildContext): void {
     addBoxCollider(colliders, shelfX - 6, sy, shelfZ, 22, 1.1, 5.6, 'Studio Shelf');
   }
 
+  // Warm architectural LED strip illuminating the open fly-through shelf bay
+  const bayLed = new THREE.Mesh(
+    new THREE.BoxGeometry(18.5, 0.28, 0.55),
+    new THREE.MeshStandardMaterial({
+      color: '#fff4d4',
+      emissive: '#ffd27a',
+      emissiveIntensity: 1.8,
+    })
+  );
+  bayLed.position.set(shelfX - 6, 24.75, shelfZ + 1.8);
+  group.add(bayLed);
+
   // Colorful architectural binders tucked on lower shelf corner (leaving huge center bay open!)
   const binderColors = ['#4d908e', '#f3722c', '#f9c74f', '#577590'];
   for (let b = 0; b < 4; b++) {
@@ -430,6 +485,26 @@ export function buildOfficeZone(ctx: OfficeBuildContext): void {
     note.rotation.y = -Math.PI * 0.5;
     note.position.set(50.9, 16.5 + Math.floor(n / 4) * 3.8, -133 + (n % 4) * 5.8);
     group.add(note);
+  }
+
+  // Lightweight baked contact-AO floor shadows under heavy studio furniture (zero-cost grounding!)
+  const aoMat = new THREE.MeshBasicMaterial({
+    map: textures.contactShadow(),
+    transparent: true,
+    opacity: 0.56,
+    depthWrite: false,
+  });
+  const addOfficeAO = (x: number, z: number, w: number, d: number) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), aoMat);
+    m.rotation.x = -Math.PI * 0.5;
+    m.position.set(x, 0.04, z);
+    group.add(m);
+  };
+  addOfficeAO(-27, -82, 26, 36); // Drafting table
+  addOfficeAO(28, -94, 26, 38);  // Workstation
+  addOfficeAO(-12, -118, 28, 11); // Open bay shelving
+  for (const [px, , pz] of plantLocations) {
+    addOfficeAO(px, pz, 11, 11);
   }
 
   scene.add(group);

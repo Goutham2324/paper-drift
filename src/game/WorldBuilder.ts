@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { ProceduralTextures } from './ProceduralTextures';
 import { AssetLoader } from './AssetLoader';
 import { createDustMotes, createThermalMaterial } from './Shaders';
+import { WaterSystem } from './WaterSystem';
 import { buildBedroomZone } from './zones/BedroomZone';
 import { buildOfficeZone } from './zones/OfficeZone';
 import { buildMiniCityZone } from './zones/MiniCityZone';
@@ -31,6 +32,7 @@ export class WorldBuilder {
 
   readonly shaderMaterials: THREE.ShaderMaterial[] = [];
   readonly waterMaterials: THREE.ShaderMaterial[] = [];
+  readonly waterSystem: WaterSystem;
   readonly buildingEmissiveMats: THREE.MeshStandardMaterial[] = [];
 
   private animatedUpdaters: Array<(time: number, dt: number) => void> = [];
@@ -60,6 +62,8 @@ export class WorldBuilder {
       animatedUpdaters: this.animatedUpdaters,
     });
 
+    this.waterSystem = new WaterSystem(mood);
+
     buildMiniCityZone({
       scene: this.root,
       textures,
@@ -71,6 +75,7 @@ export class WorldBuilder {
       mood,
       buildingEmissiveMats: this.buildingEmissiveMats,
       waterMaterials: this.waterMaterials,
+      waterSystem: this.waterSystem,
     });
 
     // Build shimmering rising thermal columns for every thermal volume
@@ -146,13 +151,13 @@ export class WorldBuilder {
       const torusMat = new THREE.MeshStandardMaterial({
         color,
         emissive: color,
-        emissiveIntensity: s.isGate ? 1.5 : 1.05,
-        roughness: 0.25,
-        metalness: 0.6,
+        emissiveIntensity: s.isGate ? 1.05 : 0.72,
+        roughness: 0.28,
+        metalness: 0.65,
       });
 
       const outerTorus = new THREE.Mesh(
-        new THREE.TorusGeometry(r, s.isGate ? 0.34 : 0.24, 12, 42),
+        new THREE.TorusGeometry(r, s.isGate ? 0.32 : 0.21, 12, 42),
         torusMat
       );
       ringGroup.add(outerTorus);
@@ -160,7 +165,7 @@ export class WorldBuilder {
       const innerMat = new THREE.MeshBasicMaterial({
         color,
         transparent: true,
-        opacity: 0.11,
+        opacity: 0.045,
         side: THREE.DoubleSide,
         depthWrite: false,
       });
@@ -212,11 +217,11 @@ export class WorldBuilder {
 
       // Miniature City stars (bridge underpass, clock towers, park fountain, rooftops, spires)
       [0, 6.5, -215, 'city'], // daring fly-UNDER the Suspension Bridge!
-      [-42, 42, -198, 'city'],
+      [-64, 51, -202, 'city'],
       [42, 48, -198, 'city'],
-      [68, 60, -200, 'city'],
+      [74, 86, -204, 'city'],
       [-40, 24, -272, 'city'], // Park Fountain thermal!
-      [38, 52, -270, 'city'],
+      [48, 73, -272, 'city'],
       [0, 22, -254, 'city'],  // Above monorail viaduct!
       [66, 74, -268, 'city'], // Art Deco spire crown!
       [-44, 46, -306, 'city'],
@@ -277,6 +282,7 @@ export class WorldBuilder {
     for (const wm of this.waterMaterials) {
       wm.uniforms.uTime.value = time;
     }
+    this.waterSystem.update(time);
     for (const fn of this.animatedUpdaters) {
       fn(time, dt);
     }

@@ -46,6 +46,9 @@ const INITIAL_HUD: HudSnapshot = {
   runStarsDoubled: false,
   isNewBest: false,
   missionToast: null,
+  playerX: 0,
+  playerZ: 38,
+  playerYaw: 0,
   progression: {
     starBank: 6,
     unlockedPlanes: ['classic'],

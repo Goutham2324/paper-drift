@@ -55,13 +55,13 @@ export class FlightPhysics {
   private readonly planeRadius = 0.72;
   private readonly nearMissRadius = 2.35;
 
-  // World flight envelope (keeps the player smoothly inside the diorama)
+  // World flight envelope: tight indoors, WIDE OPEN soaring megacity outdoors!
   private readonly worldBounds = {
-    minX: -128,
-    maxX: 128,
+    minX: -520,
+    maxX: 520,
     minY: 0.75,
-    maxY: 96,
-    minZ: -392,
+    maxY: 230,
+    minZ: -900,
     maxZ: 50,
   };
 
@@ -211,23 +211,28 @@ export class FlightPhysics {
     // 7. Integrate position
     this.position.addScaledVector(this.velocity, clampedDt);
 
-    // 8. Soft outer boundary nudges (turn gently back into the open city diorama)
-    if (this.position.x < this.worldBounds.minX) {
-      this.position.x = this.worldBounds.minX;
-      this.yaw = THREE.MathUtils.lerp(this.yaw, -Math.PI * 0.35, clampedDt * 2.5);
-    } else if (this.position.x > this.worldBounds.maxX) {
-      this.position.x = this.worldBounds.maxX;
-      this.yaw = THREE.MathUtils.lerp(this.yaw, Math.PI * 0.35, clampedDt * 2.5);
+    // 8. Soft outer boundary nudges (tight indoors, huge free-roam megacity sky outdoors!)
+    const outdoors = this.position.z <= -156;
+    const xBound = outdoors ? this.worldBounds.maxX : 54;
+    const zMin = outdoors ? this.worldBounds.minZ : -158;
+    const yMax = outdoors ? this.worldBounds.maxY : 44;
+
+    if (this.position.x < -xBound) {
+      this.position.x = -xBound;
+      this.yaw = THREE.MathUtils.lerp(this.yaw, -Math.PI * 0.45, clampedDt * 2.5);
+    } else if (this.position.x > xBound) {
+      this.position.x = xBound;
+      this.yaw = THREE.MathUtils.lerp(this.yaw, Math.PI * 0.45, clampedDt * 2.5);
     }
-    if (this.position.z < this.worldBounds.minZ) {
-      this.position.z = this.worldBounds.minZ;
-      this.yaw += Math.PI * 0.95 * clampedDt * 2;
+    if (this.position.z < zMin) {
+      this.position.z = zMin;
+      this.yaw = THREE.MathUtils.lerp(this.yaw, Math.PI, clampedDt * 2.2);
     } else if (this.position.z > this.worldBounds.maxZ) {
       this.position.z = this.worldBounds.maxZ;
       this.yaw = THREE.MathUtils.lerp(this.yaw, 0, clampedDt * 3);
     }
-    if (this.position.y > this.worldBounds.maxY) {
-      this.position.y = this.worldBounds.maxY;
+    if (this.position.y > yMax) {
+      this.position.y = yMax;
       this.pitch = Math.min(this.pitch, -0.08);
     }
 

@@ -43,8 +43,9 @@ export function buildBedroomZone(ctx: ZoneBuildContext): void {
 
   const woodFloorMat = new THREE.MeshStandardMaterial({
     map: textures.woodPlanks('#945e30', '#5e3617', 10, 10),
-    roughness: 0.56,
-    metalness: 0.05,
+    roughnessMap: textures.woodRoughness(10, 10),
+    roughness: 1.0,
+    metalness: 0.06,
   });
   const warmWallMat = new THREE.MeshStandardMaterial({
     color: '#e3cca9',
@@ -118,6 +119,16 @@ export function buildBedroomZone(ctx: ZoneBuildContext): void {
   const windowZs = [31, 4, -24];
   const sunShaftMat = createSunShaftMaterial();
   shaderMaterials.push(sunShaftMat);
+  const curtainMat = new THREE.MeshStandardMaterial({
+    color: '#faf1df',
+    emissive: '#ffdca8',
+    emissiveIntensity: 0.22,
+    roughness: 0.92,
+    transparent: true,
+    opacity: 0.88,
+    side: THREE.DoubleSide,
+  });
+  const curtainPanels: THREE.Mesh[] = [];
 
   for (const wz of windowZs) {
     // Glowing sunlit pane
@@ -129,11 +140,31 @@ export function buildBedroomZone(ctx: ZoneBuildContext): void {
     pane.position.set(-46.2, 20, wz);
     group.add(pane);
 
-    // Window frame & wooden slats (blinds)
-    const sill = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.9, 19), oakMat);
+    // Crisp vertical & horizontal window mullions + sill + oak header valance
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.9, 19.6), oakMat);
     sill.position.set(-45.2, 8.2, wz);
     sill.castShadow = true;
-    group.add(sill);
+    const header = new THREE.Mesh(new THREE.BoxGeometry(3.0, 1.1, 19.6), oakMat);
+    header.position.set(-45.3, 31.2, wz);
+    const mullionV = new THREE.Mesh(new THREE.BoxGeometry(0.6, 22.4, 0.65), oakMat);
+    mullionV.position.set(-45.8, 19.8, wz);
+    const mullionH = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 18.2), oakMat);
+    mullionH.position.set(-45.8, 18.6, wz);
+    group.add(sill, header, mullionV, mullionH);
+
+    // Brass curtain rod + gently swaying translucent linen side drapes
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 22.4, 10), brassMat);
+    rod.rotation.x = Math.PI * 0.5;
+    rod.position.set(-44.1, 32.2, wz);
+    group.add(rod);
+    for (const side of [-1, 1]) {
+      const drape = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 25.0, 6, 10), curtainMat);
+      drape.rotation.y = Math.PI * 0.5;
+      drape.position.set(-44.0, 19.6, wz + side * 8.4);
+      drape.userData = { baseX: -44.0, phase: wz * 0.2 + side };
+      group.add(drape);
+      curtainPanels.push(drape);
+    }
 
     for (let s = 0; s < 5; s++) {
       const slat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.35, 18.2), oakMat);
@@ -149,6 +180,41 @@ export function buildBedroomZone(ctx: ZoneBuildContext): void {
     shaft.rotation.y = 0.08;
     group.add(shaft);
   }
+
+  // Oak baseboard molding wrapping the bedroom walls
+  const bbRight = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.8, 102), darkWoodMat);
+  bbRight.position.set(45.7, 0.9, 2);
+  const bbBack = new THREE.Mesh(new THREE.BoxGeometry(94, 1.8, 0.8), darkWoodMat);
+  bbBack.position.set(0, 0.9, 51.7);
+  const bbLeft = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.8, 102), darkWoodMat);
+  bbLeft.position.set(-45.7, 0.9, 2);
+  group.add(bbRight, bbBack, bbLeft);
+
+  // Framed origami & architectural posters on the sage right wall (hero view!)
+  const addFramedPoster = (
+    variant: 0 | 1 | 2,
+    pos: [number, number, number],
+    rotY: number,
+    scale = 1
+  ) => {
+    const pg = new THREE.Group();
+    const w = 9.2 * scale;
+    const h = 11.5 * scale;
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 1.1, h + 1.1, 0.65), darkWoodMat);
+    frame.castShadow = true;
+    const art = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h),
+      new THREE.MeshStandardMaterial({ map: textures.wallPoster(variant), roughness: 0.72 })
+    );
+    art.position.z = 0.36;
+    pg.add(frame, art);
+    pg.position.set(pos[0], pos[1], pos[2]);
+    pg.rotation.y = rotY;
+    group.add(pg);
+  };
+  addFramedPoster(0, [45.6, 22.8, -22], -Math.PI * 0.5, 1.05);
+  addFramedPoster(1, [45.6, 23.0, -9], -Math.PI * 0.5, 0.86);
+  addFramedPoster(2, [-14, 21.5, 51.6], Math.PI, 1.0);
 
   // Radiators beneath two windows + warm rising thermal updrafts!
   const radiatorZs = [4, -24];
@@ -352,6 +418,22 @@ export function buildBedroomZone(ctx: ZoneBuildContext): void {
     deskGroup.add(glbLamp);
   }
 
+  // Small stacked art books & brass pencil cup on study desk
+  const stackCols = ['#2a5c63', '#b84a32', '#e0b35c'];
+  for (let i = 0; i < 3; i++) {
+    const ab = new THREE.Mesh(
+      new THREE.BoxGeometry(5.0 - i * 0.4, 0.9, 6.2 - i * 0.5),
+      new THREE.MeshStandardMaterial({ color: stackCols[i], roughness: 0.72 })
+    );
+    ab.position.set(-4.2, 12.35 + i * 0.9, -6.5);
+    ab.rotation.y = -0.18 + i * 0.11;
+    ab.castShadow = true;
+    deskGroup.add(ab);
+  }
+  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.68, 1.9, 12), brassMat);
+  cup.position.set(4.5, 12.85, 6.2);
+  deskGroup.add(cup);
+
   const deskLight = new THREE.PointLight('#ffcf7c', 45, 36, 1.6);
   deskLight.position.set(31, 17, -29);
   group.add(deskLight);
@@ -410,9 +492,33 @@ export function buildBedroomZone(ctx: ZoneBuildContext): void {
     group.add(lantern);
   });
 
-  // Animate ceiling fan gently
-  animatedUpdaters.push((_time, dt) => {
+  // Lightweight baked contact-AO floor shadows under heavy furniture (zero-cost replacement for GTAO!)
+  const aoMat = new THREE.MeshBasicMaterial({
+    map: textures.contactShadow(),
+    transparent: true,
+    opacity: 0.58,
+    depthWrite: false,
+  });
+  const addFloorAO = (x: number, z: number, w: number, d: number, y = 0.04) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), aoMat);
+    m.rotation.x = -Math.PI * 0.5;
+    m.position.set(x, y, z);
+    group.add(m);
+  };
+  addFloorAO(-27, 17, 36, 46, 0.21); // Under Cozy Bed
+  addFloorAO(31, -24, 24, 34);       // Under Study Desk
+  addFloorAO(39, 14, 18, 40);        // Under Bookshelf
+  addFloorAO(-7, 36, 15, 14);        // Under Nightstand
+  addFloorAO(-37, -39, 12, 12);      // Under Monstera Plant
+
+  // Animate ceiling fan & softly billowing linen curtains
+  animatedUpdaters.push((time, dt) => {
     bladesGroup.rotation.y += dt * 0.72;
+    for (const c of curtainPanels) {
+      const ph = (c.userData.phase as number) || 0;
+      c.rotation.z = Math.sin(time * 0.85 + ph) * 0.035;
+      c.position.x = (c.userData.baseX as number) + Math.sin(time * 0.85 + ph) * 0.35;
+    }
   });
 
   scene.add(group);

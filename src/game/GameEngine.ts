@@ -4,7 +4,6 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 import {
   CameraMode,
@@ -45,6 +44,7 @@ export class GameEngine {
   private renderer: THREE.WebGLRenderer;
   private composer: EffectComposer;
   private bloomPass: UnrealBloomPass;
+  private gradePass: ShaderPass;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
 
@@ -58,7 +58,10 @@ export class GameEngine {
 
   private skyMat!: THREE.ShaderMaterial;
   private sunLight!: THREE.DirectionalLight;
+  private rimLight!: THREE.DirectionalLight;
   private hemiLight!: THREE.HemisphereLight;
+  private pmremGenerator!: THREE.PMREMGenerator;
+  private envRT: THREE.WebGLRenderTarget | null = null;
   private fog!: THREE.FogExp2;
 
   private phase: GamePhase = 'title';
@@ -99,6 +102,7 @@ export class GameEngine {
   private camPos = new THREE.Vector3(0, 22, 46);
   private camLook = new THREE.Vector3(0, 17, 20);
   private sparkBursts: SparkBurst[] = [];
+  private sparkTex: THREE.CanvasTexture | null = null;
 
   private rafId = 0;
   private lastFrameTime = 0;
@@ -118,21 +122,19 @@ export class GameEngine {
 
     // 1. WebGLRenderer with ACES Filmic tone mapping & soft shadows
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.96;
+    this.renderer.toneMappingExposure = 0.98;
     container.appendChild(this.renderer.domElement);
 
-    // 2. Scene, Camera, Fog & Studio PBR IBL Environment (balanced intensity for deep rich shadows)
+    // 2. Scene, Camera, Fog & TRUE Outdoor Sky-Dome PMREM Environment (reflects real sun, sky & ocean!)
     this.scene = new THREE.Scene();
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environment = envTex;
-    this.scene.environmentIntensity = 0.42;
-    pmrem.dispose();
+    this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+    this.rebuildSkyEnvironment(this.mood);
+    this.scene.environmentIntensity = 0.72;
 
     const p = MOOD_PALETTES[this.mood];
     this.fog = new THREE.FogExp2(p.fogColor.getHex(), p.fogDensity);
@@ -142,21 +144,30 @@ export class GameEngine {
       62,
       container.clientWidth / Math.max(container.clientHeight, 1),
       0.2,
-      780
+      2000
     );
 
-    // 3. Post-processing pipeline (RenderPass -> UnrealBloomPass -> OutputPass -> Filmic ColorGrade)
+    // 3. Fast 60-fps filmic post-processing: RenderPass -> Half-Res Bloom -> OutputPass -> Split-Tone Grade
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
+
     this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(container.clientWidth, container.clientHeight),
-      0.32,
-      0.52,
-      0.88
+      new THREE.Vector2(
+        Math.max(1, Math.round(container.clientWidth * 0.5)),
+        Math.max(1, Math.round(container.clientHeight * 0.5))
+      ),
+      0.22,
+      0.42,
+      0.94
     );
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
-    this.composer.addPass(new ShaderPass(ColorGradeShader));
+    this.gradePass = new ShaderPass(ColorGradeShader);
+    this.gradePass.uniforms.uResolution.value.set(
+      Math.max(1, container.clientWidth),
+      Math.max(1, container.clientHeight)
+    );
+    this.composer.addPass(this.gradePass);
 
     // 4. Lighting & Custom GLSL Sky Dome
     this.setupLightingAndSky();
@@ -188,7 +199,7 @@ export class GameEngine {
     const p = MOOD_PALETTES[this.mood];
 
     this.skyMat = createSkyDomeMaterial(this.mood);
-    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(520, 32, 24), this.skyMat);
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(1650, 36, 24), this.skyMat);
     this.scene.add(skyDome);
 
     this.hemiLight = new THREE.HemisphereLight(p.hemiSky, p.hemiGround, p.hemiIntensity);
@@ -206,8 +217,47 @@ export class GameEngine {
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
     this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.normalBias = 0.04;
+    this.sunLight.shadow.radius = 2.6;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
+
+    // Cool opposite rim light (Unreal / Pixar 3-point hero separation on domes, spires & bridge legs!)
+    this.rimLight = new THREE.DirectionalLight('#8ac4ff', this.mood === 'twilight' ? 0.85 : 0.62);
+    this.rimLight.position.copy(p.sunDir).multiplyScalar(-120);
+    this.rimLight.position.y = 55;
+    this.scene.add(this.rimLight);
+  }
+
+  /**
+   * Generates a REAL outdoor sky/horizon/ocean IBL cubemap so glossy skyscraper glass,
+   * marble domes, brass finials, and paper wings reflect the actual sunset/twilight sky!
+   */
+  private rebuildSkyEnvironment(mood: LightingMood): void {
+    const envScene = new THREE.Scene();
+    const domeMat = createSkyDomeMaterial(mood);
+    const envSphere = new THREE.Mesh(new THREE.SphereGeometry(40, 24, 16), domeMat);
+    envScene.add(envSphere);
+
+    // Bright soft warm bounce ring simulating sunlit harbor horizon reflection
+    const p = MOOD_PALETTES[mood];
+    const bounce = new THREE.Mesh(
+      new THREE.PlaneGeometry(80, 80),
+      new THREE.MeshBasicMaterial({ color: p.waterShallow, side: THREE.DoubleSide })
+    );
+    bounce.rotation.x = Math.PI * 0.5;
+    bounce.position.y = -12;
+    envScene.add(bounce);
+
+    const nextRT = this.pmremGenerator.fromScene(envScene, 0.02);
+    this.scene.environment = nextRT.texture;
+    this.envRT?.dispose();
+    this.envRT = nextRT;
+
+    envSphere.geometry.dispose();
+    domeMat.dispose();
+    bounce.geometry.dispose();
+    (bounce.material as THREE.Material).dispose();
   }
 
   private async initWorldAsync(): Promise<void> {
@@ -464,16 +514,21 @@ export class GameEngine {
 
     this.sunLight.color.copy(p.sunColor);
     this.sunLight.intensity = p.sunIntensity;
+    this.rimLight.position.copy(p.sunDir).multiplyScalar(-120);
+    this.rimLight.position.y = 55;
+    this.rimLight.intensity = mood === 'twilight' ? 0.85 : 0.62;
     this.hemiLight.color.copy(p.hemiSky);
     this.hemiLight.groundColor.copy(p.hemiGround);
     this.hemiLight.intensity = p.hemiIntensity;
+    this.rebuildSkyEnvironment(mood);
 
     this.fog.color.copy(p.fogColor);
     this.fog.density = p.fogDensity;
 
-    this.bloomPass.strength = mood === 'twilight' ? 0.52 : mood === 'golden' ? 0.36 : 0.28;
+    this.bloomPass.strength = mood === 'twilight' ? 0.34 : mood === 'golden' ? 0.28 : 0.22;
 
     if (this.world) {
+      this.world.waterSystem.setMood(mood);
       for (const wm of this.world.waterMaterials) {
         wm.uniforms.uDeepColor.value.copy(p.waterDeep);
         wm.uniforms.uShallowColor.value.copy(p.waterShallow);
@@ -516,6 +571,9 @@ export class GameEngine {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
     this.composer.setSize(w, h);
+    this.bloomPass.resolution.set(Math.max(1, Math.round(w * 0.5)), Math.max(1, Math.round(h * 0.5)));
+    this.gradePass.uniforms.uResolution.value.set(Math.max(1, w), Math.max(1, h));
+    this.world?.waterSystem.resize(w, h);
   };
 
   private handleKeyDown = (e: KeyboardEvent): void => {
@@ -597,7 +655,7 @@ export class GameEngine {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
 
-    const dt = Math.min((now - this.lastFrameTime) / 1000, 0.05);
+    const dt = Math.max(0, Math.min((now - this.lastFrameTime) / 1000, 0.05));
     this.lastFrameTime = now;
     this.clockTime += dt;
 
@@ -628,11 +686,24 @@ export class GameEngine {
       this.audio.updateFlight(this.physics.speed, 0, false, false);
     }
 
-    // Keep shadow frustum anchored around the player / active camera
+    // Keep shadow frustum anchored & dynamically fitted (tight indoors = razor-sharp mullion shadows!)
     const focusZ = this.phase === 'title' ? this.camLook.z : this.physics.position.z;
     const sunDir = MOOD_PALETTES[this.mood].sunDir;
+    const targetHalfD = focusZ < -145 ? 128 : 68;
+    const sc = this.sunLight.shadow.camera;
+    if (Math.abs(sc.right - targetHalfD) > 0.5) {
+      const nextD = THREE.MathUtils.lerp(sc.right, targetHalfD, Math.min(1, dt * 2.5));
+      sc.left = -nextD;
+      sc.right = nextD;
+      sc.top = nextD;
+      sc.bottom = -nextD;
+      sc.updateProjectionMatrix();
+    }
     this.sunLight.target.position.set(0, 12, focusZ);
     this.sunLight.position.set(sunDir.x * 140, sunDir.y * 140 + 12, focusZ + sunDir.z * 140);
+
+    // Update real-time planar harbor water reflection before composing the frame
+    this.world.waterSystem.renderReflection(this.renderer, this.scene, this.camera);
 
     this.composer.render();
 
@@ -860,6 +931,7 @@ export class GameEngine {
     this.camLook.copy(this.physics.position).addScaledVector(fwd, 14);
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLook);
+    this.camera.rotation.z += this.physics.roll * (this.cameraMode === 'cinematic' ? 0.20 : 0.12);
   }
 
   private updateCamera(dt: number, inWindTunnel: boolean): void {
@@ -904,6 +976,7 @@ export class GameEngine {
 
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLook);
+    this.camera.rotation.z += this.physics.roll * (this.cameraMode === 'cinematic' ? 0.20 : 0.12);
   }
 
   // -------------------- Particle Spark Bursts --------------------
@@ -927,9 +1000,23 @@ export class GameEngine {
     }
 
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    if (!this.sparkTex) {
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 64;
+      const g = c.getContext('2d')!;
+      const grad = g.createRadialGradient(32, 32, 2, 32, 32, 30);
+      grad.addColorStop(0, 'rgba(255,255,255,1)');
+      grad.addColorStop(0.35, 'rgba(255,245,210,0.85)');
+      grad.addColorStop(1, 'rgba(255,220,140,0)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 64, 64);
+      this.sparkTex = new THREE.CanvasTexture(c);
+    }
+
     const mat = new THREE.PointsMaterial({
       color: hex,
-      size: 0.65,
+      map: this.sparkTex,
+      size: 1.05,
       transparent: true,
       opacity: 1,
       blending: THREE.AdditiveBlending,
@@ -1047,6 +1134,9 @@ export class GameEngine {
       runStarsDoubled: this.runStarsDoubled,
       isNewBest: this.isNewBest,
       missionToast: this.missionToast,
+      playerX: this.physics.position.x,
+      playerZ: this.physics.position.z,
+      playerYaw: this.physics.yaw,
       progression: this.progression.getSnapshot(),
     });
   }
@@ -1063,6 +1153,7 @@ export class GameEngine {
     this.unsubPortalPause?.();
     portalSDK.gameplayStop();
     this.audio.dispose();
+    this.world?.waterSystem.dispose();
     this.textures.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentElement === this.container) {
