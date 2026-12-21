@@ -20,6 +20,7 @@ interface PauseOverlayProps {
   onRestart: () => void;
   onNextStage: () => void;
   onDoubleStars: () => Promise<boolean>;
+  onReviveWithAd: () => Promise<boolean>;
   onTitle: () => void;
   onOpenHangar: () => void;
 }
@@ -31,14 +32,17 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
   onRestart,
   onNextStage,
   onDoubleStars,
+  onReviveWithAd,
   onTitle,
   onOpenHangar,
 }) => {
   const [doubling, setDoubling] = useState(false);
+  const [reviving, setReviving] = useState(false);
 
   const isCrashed = hud.phase === 'crashed';
   const isCompleted = hud.phase === 'completed';
   const provider = portalSDK.getProvider();
+  const rewardedAllowed = portalSDK.isRewardedSupported();
 
   const mins = Math.floor(hud.elapsedSeconds / 60);
   const secs = Math.floor(hud.elapsedSeconds % 60)
@@ -50,6 +54,13 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
     setDoubling(true);
     await onDoubleStars();
     setDoubling(false);
+  };
+
+  const handleRevive = async () => {
+    if (reviving || hud.reviveUsedThisRun) return;
+    setReviving(true);
+    await onReviveWithAd();
+    setReviving(false);
   };
 
   return (
@@ -124,7 +135,18 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
         </div>
 
         <div className="modal-actions">
-          {isCompleted && hud.runBonusStars > 0 && !hud.runStarsDoubled && (
+          {isCrashed && !hud.reviveUsedThisRun && rewardedAllowed && (
+            <button className="reward-cta-btn" disabled={reviving} onClick={handleRevive}>
+              <Gift size={16} />
+              {reviving
+                ? 'Loading Reward...'
+                : provider === 'standalone'
+                  ? 'Revive + Full Boost & +5 ★'
+                  : 'Revive + Full Boost · Watch Ad (+5 ★)'}
+            </button>
+          )}
+
+          {isCompleted && hud.runBonusStars > 0 && !hud.runStarsDoubled && rewardedAllowed && (
             <button className="reward-cta-btn" disabled={doubling} onClick={handleDouble}>
               <Gift size={16} />
               {doubling

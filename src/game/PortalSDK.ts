@@ -47,7 +47,10 @@ interface PokiSDK {
   rewardedBreak?: () => Promise<boolean>;
 }
 
+export const GAME_VERSION = '2.1.0';
+
 interface PlaygamaBridge {
+  gameVersion?: string;
   EVENT_NAME?: {
     INTERSTITIAL_STATE_CHANGED?: string;
     REWARDED_STATE_CHANGED?: string;
@@ -55,6 +58,10 @@ interface PlaygamaBridge {
     AUDIO_STATE_CHANGED?: string;
   };
   initialize?: () => Promise<void>;
+  setGameLoadingProgress?: (percent: number) => void;
+  analytics?: {
+    send?: (eventName: string, data?: Record<string, string | number | boolean>) => void;
+  };
   platform?: {
     language?: string;
     isAudioEnabled?: boolean;
@@ -70,6 +77,7 @@ interface PlaygamaBridge {
     set?: (keys: Record<string, unknown> | string, value?: unknown) => Promise<void>;
   };
   advertisement?: {
+    isRewardedSupported?: boolean;
     interstitialState?: string;
     rewardedState?: string;
     showInterstitial?: (placement?: string) => void;
@@ -95,6 +103,9 @@ class PortalSDKBridge {
   private portalMuteAudio = false;
   private muteListeners = new Set<(muted: boolean) => void>();
   private pauseListeners = new Set<(paused: boolean) => void>();
+  private adListenersBound = false;
+  private activeRewardedCb: ((state: string) => void) | null = null;
+  private activeInterstitialCb: ((state: string) => void) | null = null;
 
   init(): Promise<void> {
     if (this.initPromise) return this.initPromise;
@@ -103,6 +114,8 @@ class PortalSDKBridge {
       if (window.bridge && typeof window.bridge.initialize === 'function') {
         this.provider = 'playgama';
         try {
+          // Ensure Bridge error reports always carry the exact build version
+          window.bridge.gameVersion = GAME_VERSION;
           await window.bridge.initialize();
           const b = window.bridge;
 
@@ -124,6 +137,19 @@ class PortalSDKBridge {
           };
           b.platform?.on?.(pauseEvent, handlePause);
           b.game?.on?.(pauseEvent, handlePause);
+
+          // Bind single persistent ad state listeners (prevents duplicate handler leaks!)
+          if (!this.adListenersBound && b.advertisement?.on) {
+            this.adListenersBound = true;
+            const rEvt = b.EVENT_NAME?.REWARDED_STATE_CHANGED ?? 'rewarded_state_changed';
+            const iEvt = b.EVENT_NAME?.INTERSTITIAL_STATE_CHANGED ?? 'interstitial_state_changed';
+            b.advertisement.on(rEvt, (state: string) => {
+              this.activeRewardedCb?.(state);
+            });
+            b.advertisement.on(iEvt, (state: string) => {
+              this.activeInterstitialCb?.(state);
+            });
+          }
         } catch {
           this.provider = 'standalone';
         }
@@ -156,6 +182,37 @@ class PortalSDKBridge {
 
   getProvider(): PortalProvider {
     return this.provider;
+  }
+
+  isRewardedSupported(): boolean {
+    if (this.provider === 'playgama') {
+      return window.bridge?.advertisement?.isRewardedSupported !== false;
+    }
+    return true;
+  }
+
+  setLoadingProgress(percent: number): void {
+    const p = Math.max(0, Math.min(100, Math.round(percent)));
+    try {
+      if (this.provider === 'playgama') {
+        window.bridge?.setGameLoadingProgress?.(p);
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  trackEvent(
+    eventName: string,
+    data?: Record<string, string | number | boolean>
+  ): void {
+    try {
+      if (this.provider === 'playgama' && window.bridge?.analytics?.send) {
+        window.bridge.analytics.send(eventName, data);
+      }
+    } catch {
+      // Ignore telemetry failures so gameplay is never affected
+    }
   }
 
   private setPortalMute(muted: boolean): void {
@@ -283,21 +340,24 @@ class PortalSDKBridge {
     }
   }
 
-  async requestRewardedBonus(onPauseAudio: (muted: boolean) => void): Promise<boolean> {
+  async requestRewardedBonus(
+    onPauseAudio: (muted: boolean) => void,
+    placement = 'bonus_stars'
+  ): Promise<boolean> {
     if (this.provider === 'playgama' && window.bridge?.advertisement?.showRewarded) {
       const ad = window.bridge.advertisement;
-      const evt = window.bridge.EVENT_NAME?.REWARDED_STATE_CHANGED ?? 'rewarded_state_changed';
       return new Promise<boolean>((resolve) => {
         let settled = false;
         let earned = false;
         const finish = (ok: boolean) => {
           if (settled) return;
           settled = true;
+          this.activeRewardedCb = null;
           onPauseAudio(false);
           resolve(ok);
         };
         const timer = window.setTimeout(() => finish(earned), 45_000);
-        ad.on?.(evt, (state: string) => {
+        this.activeRewardedCb = (state: string) => {
           if (state === 'opened') onPauseAudio(true);
           if (state === 'rewarded') earned = true;
           if (state === 'closed') {
@@ -308,10 +368,10 @@ class PortalSDKBridge {
             window.clearTimeout(timer);
             finish(false);
           }
-        });
+        };
         try {
           onPauseAudio(true);
-          ad.showRewarded?.('bonus_stars');
+          ad.showRewarded?.(placement);
         } catch {
           window.clearTimeout(timer);
           finish(false);
@@ -350,29 +410,31 @@ class PortalSDKBridge {
     return true;
   }
 
-  async requestMidgameBreak(onPauseAudio: (muted: boolean) => void): Promise<void> {
+  async requestMidgameBreak(
+    onPauseAudio: (muted: boolean) => void,
+    placement = 'stage_transition'
+  ): Promise<void> {
     if (this.provider === 'playgama' && window.bridge?.advertisement?.showInterstitial) {
       const ad = window.bridge.advertisement;
-      const evt =
-        window.bridge.EVENT_NAME?.INTERSTITIAL_STATE_CHANGED ?? 'interstitial_state_changed';
       await new Promise<void>((resolve) => {
         let settled = false;
         const done = () => {
           if (settled) return;
           settled = true;
+          this.activeInterstitialCb = null;
           onPauseAudio(false);
           resolve();
         };
         const timer = window.setTimeout(done, 15_000);
-        ad.on?.(evt, (state: string) => {
+        this.activeInterstitialCb = (state: string) => {
           if (state === 'opened') onPauseAudio(true);
           if (state === 'closed' || state === 'failed') {
             window.clearTimeout(timer);
             done();
           }
-        });
+        };
         try {
-          ad.showInterstitial?.('stage_transition');
+          ad.showInterstitial?.(placement);
         } catch {
           window.clearTimeout(timer);
           done();

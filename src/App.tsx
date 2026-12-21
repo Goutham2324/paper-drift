@@ -44,6 +44,7 @@ const INITIAL_HUD: HudSnapshot = {
   runMedal: 'none',
   runBonusStars: 0,
   runStarsDoubled: false,
+  reviveUsedThisRun: false,
   isNewBest: false,
   missionToast: null,
   playerX: 0,
@@ -84,6 +85,7 @@ export const App: React.FC = () => {
   const engineRef = useRef<GameEngine | null>(null);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [ready, setReady] = useState(false);
+  const [loadProgress, setLoadProgress] = useState(0);
   const [hangarOpen, setHangarOpen] = useState(false);
   const [touchEnabled, setTouchEnabled] = useState<boolean>(() => detectTouchDevice());
 
@@ -100,7 +102,8 @@ export const App: React.FC = () => {
           const target = STAGES[stageParam - 1];
           engine.startGame('journey', target.startZone, target.id);
         }
-      }
+      },
+      (pct) => setLoadProgress(pct)
     );
     engineRef.current = engine;
     return () => {
@@ -125,11 +128,16 @@ export const App: React.FC = () => {
       {hud.phase === 'title' && !hangarOpen && (
         <StartOverlay
           ready={ready}
+          loadProgress={loadProgress}
+          touchEnabled={touchEnabled}
           mood={hud.mood}
           progression={hud.progression}
           onChangeMood={handleMood}
           onStart={handleStart}
-          onOpenHangar={() => setHangarOpen(true)}
+          onOpenHangar={() => {
+            engineRef.current?.trackHangarOpened('title');
+            setHangarOpen(true);
+          }}
         />
       )}
 
@@ -166,8 +174,12 @@ export const App: React.FC = () => {
             onRestart={() => void engineRef.current?.restartCurrentRun()}
             onNextStage={() => void engineRef.current?.playNextStage()}
             onDoubleStars={async () => (await engineRef.current?.doubleRunBonusStars()) ?? false}
-            onTitle={() => engineRef.current?.returnToTitle()}
-            onOpenHangar={() => setHangarOpen(true)}
+            onReviveWithAd={async () => (await engineRef.current?.reviveWithAd()) ?? false}
+            onTitle={() => void engineRef.current?.returnToTitle()}
+            onOpenHangar={() => {
+              engineRef.current?.trackHangarOpened(hud.phase);
+              setHangarOpen(true);
+            }}
           />
         )}
 

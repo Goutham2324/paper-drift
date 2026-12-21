@@ -40,7 +40,10 @@ export class AssetLoader {
   private loader = new GLTFLoader();
   private cache = new Map<HeroAssetName, THREE.Group>();
 
-  async preloadAll(): Promise<void> {
+  async preloadAll(onProgress?: (percent: number) => void): Promise<void> {
+    let done = 0;
+    const total = ALL_ASSETS.length;
+    onProgress?.(0);
     await Promise.all(
       ALL_ASSETS.map(async (name) => {
         try {
@@ -60,6 +63,9 @@ export class AssetLoader {
           this.cache.set(name, root);
         } catch (err) {
           console.warn(`[AssetLoader] Could not load models/${name}.glb, using fallback.`, err);
+        } finally {
+          done += 1;
+          onProgress?.(Math.round((done / total) * 100));
         }
       })
     );

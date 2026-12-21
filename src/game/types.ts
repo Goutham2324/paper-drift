@@ -325,6 +325,7 @@ export interface HudSnapshot {
   runMedal: MedalRank;
   runBonusStars: number;
   runStarsDoubled: boolean;
+  reviveUsedThisRun: boolean;
   isNewBest: boolean;
   missionToast: string | null;
   playerX: number;

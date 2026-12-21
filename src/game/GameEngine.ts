@@ -26,7 +26,7 @@ import { PaperPlaneModel } from './PaperPlaneModel';
 import { FlightInput, FlightPhysics } from './FlightPhysics';
 import { WorldBuilder } from './WorldBuilder';
 import { ProgressionStore } from './ProgressionStore';
-import { portalSDK } from './PortalSDK';
+import { portalSDK, GAME_VERSION } from './PortalSDK';
 import { getStageById, STAGES, StageSpec } from './Stages';
 
 interface SparkBurst {
@@ -40,6 +40,7 @@ export class GameEngine {
   private container: HTMLElement;
   private onHudUpdate: (snapshot: HudSnapshot) => void;
   private onAssetsReady?: () => void;
+  private onLoadProgress?: (percent: number) => void;
 
   private renderer: THREE.WebGLRenderer;
   private composer: EffectComposer;
@@ -82,7 +83,19 @@ export class GameEngine {
   private runMedal: MedalRank = 'none';
   private runBonusStars = 0;
   private runStarsDoubled = false;
+  private reviveUsedThisRun = false;
   private isNewBest = false;
+
+  // Bounded 30s active-gameplay performance_sample accumulator
+  private perfWindowStartMs = 0;
+  private perfActiveMs = 0;
+  private perfFrameTimes: number[] = [];
+  private perfOver50 = 0;
+  private perfOver100 = 0;
+  private perfOver250 = 0;
+  private perfOver500 = 0;
+  private perfOver1000 = 0;
+  private perfMaxFrameMs = 0;
   private zoneBannerText: string | null = null;
   private zoneBannerTimer = 0;
   private missionToast: string | null = null;
@@ -114,11 +127,13 @@ export class GameEngine {
   constructor(
     container: HTMLElement,
     onHudUpdate: (snapshot: HudSnapshot) => void,
-    onAssetsReady?: () => void
+    onAssetsReady?: () => void,
+    onLoadProgress?: (percent: number) => void
   ) {
     this.container = container;
     this.onHudUpdate = onHudUpdate;
     this.onAssetsReady = onAssetsReady;
+    this.onLoadProgress = onLoadProgress;
 
     // 1. WebGLRenderer with ACES Filmic tone mapping & soft shadows
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -261,7 +276,14 @@ export class GameEngine {
   }
 
   private async initWorldAsync(): Promise<void> {
-    await Promise.all([portalSDK.init(), this.assets.preloadAll()]);
+    // Playgama Bridge MUST initialize before loading assets (Required Startup Order)
+    await portalSDK.init();
+    if (this.disposed) return;
+
+    await this.assets.preloadAll((pct) => {
+      portalSDK.setLoadingProgress(pct);
+      this.onLoadProgress?.(pct);
+    });
     if (this.disposed) return;
 
     await this.progression.syncFromPortal();
@@ -280,10 +302,20 @@ export class GameEngine {
     this.scene.add(this.plane.trailGroup);
     this.applyProgressionTuning();
 
+    // Start the panoramic title flyover RIGHT over the shimmering Golden Jade Harbor & Bridge!
+    this.camPos.set(-14, 24, -174);
+    this.camLook.set(0, 14, -225);
+    this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.camLook);
+
     this.physics.reset(ZONES.bedroom.spawnPos, ZONES.bedroom.spawnYaw);
     this.physics.applyToObject(this.plane.group);
 
     this.ready = true;
+    portalSDK.setLoadingProgress(100);
+    // Render one live frame before signalling game_ready
+    this.world.waterSystem.renderReflection(this.renderer, this.scene, this.camera);
+    this.composer.render();
     void portalSDK.loadingFinished();
     this.onAssetsReady?.();
     this.emitHud();
@@ -323,8 +355,10 @@ export class GameEngine {
     this.runMedal = 'none';
     this.runBonusStars = 0;
     this.runStarsDoubled = false;
+    this.reviveUsedThisRun = false;
     this.isNewBest = false;
     this.wasInThermal = false;
+    this.resetPerfWindow();
     this.applyProgressionTuning();
 
     let launchZone = startZone;
@@ -354,6 +388,12 @@ export class GameEngine {
     this.showZoneBanner(banner);
     this.audio.setZone(launchZone);
     portalSDK.gameplayStart();
+    portalSDK.trackEvent('progression_started', {
+      stage_id: mode === 'journey' ? this.activeStage.id : 'freeflight',
+      stage_index: mode === 'journey' ? this.activeStage.number : 0,
+      mode,
+      zone: launchZone,
+    });
     this.emitHud();
   }
 
@@ -363,18 +403,50 @@ export class GameEngine {
     const next = STAGES[idx + 1] ?? STAGES[0];
     await portalSDK.requestMidgameBreak((mute) => {
       this.audio.setMuted(mute || portalSDK.isPortalAudioMuted() || this.userMutedPref);
-    });
+    }, 'next_stage');
     this.startGame('journey', next.startZone, next.id);
   }
 
   async restartCurrentRun(): Promise<void> {
     if (!this.ready) return;
-    if (this.phase === 'completed') {
+    // Show interstitial at natural pause (completed, crashed, or pause replay); Bridge manages cadence!
+    if (this.phase === 'completed' || this.phase === 'crashed' || this.phase === 'paused') {
       await portalSDK.requestMidgameBreak((mute) => {
         this.audio.setMuted(mute || portalSDK.isPortalAudioMuted() || this.userMutedPref);
-      });
+      }, 'replay_stage');
     }
     this.startGame(this.mode, this.activeStage.startZone, this.activeStage.id);
+  }
+
+  async reviveWithAd(): Promise<boolean> {
+    if (this.reviveUsedThisRun || this.phase !== 'crashed') return false;
+    this.audio.init();
+    const granted = await portalSDK.requestRewardedBonus((mute) => {
+      this.audio.setMuted(mute || portalSDK.isPortalAudioMuted() || this.userMutedPref);
+    }, 'revive');
+    if (granted) {
+      this.reviveUsedThisRun = true;
+      this.phase = 'playing';
+      this.crashReason = '';
+      // Keep ring combo alive + grant 100% boost + +5 Hangar Stars!
+      this.physics.reset(this.lastCheckpointPos, this.lastCheckpointYaw);
+      this.physics.boostEnergy = 100;
+      this.progression.addStars(5);
+      this.physics.applyToObject(this.plane.group);
+      this.plane.resetTrails();
+      this.snapCameraBehindPlane();
+      this.audio.playRingChime(5, true);
+      portalSDK.gameplayStart();
+      portalSDK.trackEvent('revive_completed', {
+        stage_id: this.mode === 'journey' ? this.activeStage.id : 'freeflight',
+      });
+      this.emitHud();
+    }
+    return granted;
+  }
+
+  trackHangarOpened(source: string): void {
+    portalSDK.trackEvent('hangar_opened', { source });
   }
 
   async doubleRunBonusStars(): Promise<boolean> {
@@ -496,7 +568,12 @@ export class GameEngine {
     }
   }
 
-  returnToTitle(): void {
+  async returnToTitle(): Promise<void> {
+    if (this.phase === 'crashed' || this.phase === 'completed' || this.phase === 'paused') {
+      await portalSDK.requestMidgameBreak((mute) => {
+        this.audio.setMuted(mute || portalSDK.isPortalAudioMuted() || this.userMutedPref);
+      }, 'return_menu');
+    }
     this.phase = 'title';
     portalSDK.gameplayStop();
     this.emitHud();
@@ -586,6 +663,11 @@ export class GameEngine {
     if (code === 'Escape' || code === 'KeyP') {
       if (this.phase === 'playing') this.pause();
       else if (this.phase === 'paused') this.resume();
+    } else if ((code === 'Enter' || code === 'Space') && this.phase === 'crashed') {
+      this.respawnAtCheckpoint();
+    } else if (code === 'Enter' && this.phase === 'completed') {
+      if (this.activeStage.number < STAGES.length) void this.playNextStage();
+      else void this.restartCurrentRun();
     } else if (code === 'KeyC' && this.phase === 'playing') {
       this.cycleCameraMode();
     } else if (code === 'KeyR' && (this.phase === 'playing' || this.phase === 'crashed')) {
@@ -655,11 +737,16 @@ export class GameEngine {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
 
-    const dt = Math.max(0, Math.min((now - this.lastFrameTime) / 1000, 0.05));
+    const rawDtMs = Math.max(0, now - this.lastFrameTime);
+    const dt = Math.max(0, Math.min(rawDtMs / 1000, 0.05));
     this.lastFrameTime = now;
     this.clockTime += dt;
 
     if (!this.ready) return;
+
+    if (this.phase === 'playing' && !document.hidden) {
+      this.recordPerfFrame(rawDtMs);
+    }
 
     this.world.update(this.clockTime, dt);
     this.updateSparkBursts(dt);
@@ -714,16 +801,71 @@ export class GameEngine {
     }
   };
 
+  private resetPerfWindow(): void {
+    this.perfWindowStartMs = performance.now();
+    this.perfActiveMs = 0;
+    this.perfFrameTimes = [];
+    this.perfOver50 = 0;
+    this.perfOver100 = 0;
+    this.perfOver250 = 0;
+    this.perfOver500 = 0;
+    this.perfOver1000 = 0;
+    this.perfMaxFrameMs = 0;
+  }
+
+  private recordPerfFrame(rawDtMs: number): void {
+    // Ignore huge background resume gaps so tab switching doesn't pollute stutter metrics
+    if (rawDtMs <= 0 || rawDtMs > 5000) return;
+    if (this.perfWindowStartMs === 0) this.perfWindowStartMs = performance.now();
+    this.perfActiveMs += rawDtMs;
+    this.perfFrameTimes.push(rawDtMs);
+    if (rawDtMs > this.perfMaxFrameMs) this.perfMaxFrameMs = rawDtMs;
+    if (rawDtMs > 50) this.perfOver50 += 1;
+    if (rawDtMs > 100) this.perfOver100 += 1;
+    if (rawDtMs > 250) this.perfOver250 += 1;
+    if (rawDtMs > 500) this.perfOver500 += 1;
+    if (rawDtMs > 1000) this.perfOver1000 += 1;
+
+    if (this.perfActiveMs >= 30_000 && this.perfFrameTimes.length >= 10) {
+      const sorted = this.perfFrameTimes.slice().sort((a, b) => a - b);
+      const pick = (p: number) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
+      const p50 = pick(0.5);
+      const p95 = pick(0.95);
+      const p99 = pick(0.99);
+      const fpsAvg = Math.round((this.perfFrameTimes.length / (this.perfActiveMs / 1000)) * 10) / 10;
+      const fpsP10 = p95 > 0 ? Math.round((1000 / p95) * 10) / 10 : fpsAvg;
+      portalSDK.trackEvent('performance_sample', {
+        target_fps: 60,
+        window_ms: Math.round(performance.now() - this.perfWindowStartMs),
+        active_ms: Math.round(this.perfActiveMs),
+        frame_count: this.perfFrameTimes.length,
+        fps_avg: fpsAvg,
+        fps_p10: fpsP10,
+        frame_time_p50_ms: Math.round(p50 * 10) / 10,
+        frame_time_p95_ms: Math.round(p95 * 10) / 10,
+        frame_time_p99_ms: Math.round(p99 * 10) / 10,
+        frame_time_max_ms: Math.round(this.perfMaxFrameMs * 10) / 10,
+        frames_over_50ms: this.perfOver50,
+        frames_over_100ms: this.perfOver100,
+        frames_over_250ms: this.perfOver250,
+        frames_over_500ms: this.perfOver500,
+        frames_over_1000ms: this.perfOver1000,
+        game_version: GAME_VERSION,
+      });
+      this.resetPerfWindow();
+    }
+  }
+
   private stepTitleFlyover(dt: number): void {
-    const t = this.clockTime * 0.12;
-    // Sweeping panoramic tour gliding smoothly from Bedroom -> Office -> Miniature Skyline!
+    const t = this.clockTime * 0.14;
+    // Open RIGHT over the iconic Golden Jade Harbor, Suspension Bridge & Skyline (instant wow on frame 1!)
     const waypoints = [
-      new THREE.Vector3(16, 20, 32),
-      new THREE.Vector3(-14, 18, -18),
-      new THREE.Vector3(16, 20, -90),
-      new THREE.Vector3(-20, 26, -180),
-      new THREE.Vector3(14, 34, -268),
-      new THREE.Vector3(-18, 28, -172),
+      new THREE.Vector3(-14, 24, -174),
+      new THREE.Vector3(16, 20, -238),
+      new THREE.Vector3(0, 32, -296),
+      new THREE.Vector3(-24, 24, -228),
+      new THREE.Vector3(18, 22, -96),
+      new THREE.Vector3(14, 20, 26),
     ];
     const seg = t % waypoints.length;
     const i0 = Math.floor(seg);
@@ -732,20 +874,20 @@ export class GameEngine {
     const smooth = alpha * alpha * (3 - 2 * alpha);
 
     const targetPos = new THREE.Vector3().lerpVectors(waypoints[i0], waypoints[i1], smooth);
-    const lookTarget = targetPos.clone().add(new THREE.Vector3(-targetPos.x * 0.4, -3.5, -36));
+    const lookTarget = targetPos.clone().add(new THREE.Vector3(-targetPos.x * 0.35, -5.5, -42));
 
-    this.camPos.lerp(targetPos, Math.min(1, dt * 1.8));
-    this.camLook.lerp(lookTarget, Math.min(1, dt * 1.8));
+    this.camPos.lerp(targetPos, Math.min(1, dt * 1.6));
+    this.camLook.lerp(lookTarget, Math.min(1, dt * 1.6));
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLook);
 
-    // Float the paper plane gracefully in the foreground of the bedroom
+    // Float the paper plane gracefully ahead of the camera over the Jade Harbor!
     this.plane.group.position.set(
-      Math.sin(this.clockTime * 0.9) * 3,
-      19 + Math.sin(this.clockTime * 1.6) * 0.8,
-      22
+      Math.sin(this.clockTime * 0.9) * 3.5,
+      20 + Math.sin(this.clockTime * 1.5) * 0.9,
+      -192
     );
-    this.plane.group.rotation.set(0.05, Math.sin(this.clockTime * 0.5) * 0.18, -Math.cos(this.clockTime * 0.9) * 0.25);
+    this.plane.group.rotation.set(0.05, Math.sin(this.clockTime * 0.5) * 0.18, -Math.cos(this.clockTime * 0.9) * 0.24);
     this.plane.updateVisuals(dt, this.clockTime, 18, 0.1, false, false);
     this.audio.updateFlight(12, 0, false, false);
   }
@@ -801,6 +943,12 @@ export class GameEngine {
       this.audio.playPaperCrumple();
       this.spawnSparkBurst(this.physics.position, '#fff1d6', 24);
       portalSDK.gameplayStop();
+      portalSDK.trackEvent('progression_failed', {
+        stage_id: this.mode === 'journey' ? this.activeStage.id : 'freeflight',
+        stage_index: this.mode === 'journey' ? this.activeStage.number : 0,
+        zone: this.currentZone,
+        rings_collected: this.world.rings.filter((r) => r.collected).length,
+      });
       this.emitHud();
       return;
     }
@@ -824,6 +972,7 @@ export class GameEngine {
       const zDef = ZONES[newZone];
       this.showZoneBanner(`${zDef.name} — ${zDef.subtitle}`);
       this.audio.setZone(newZone);
+      portalSDK.trackEvent('zone_entered', { zone: newZone });
     }
 
     // Check Golden Flight Ring collection
@@ -864,6 +1013,13 @@ export class GameEngine {
           this.phase = 'completed';
           portalSDK.happytime();
           portalSDK.gameplayStop();
+          portalSDK.trackEvent('progression_completed', {
+            stage_id: this.activeStage.id,
+            stage_index: this.activeStage.number,
+            medal: result.medal,
+            duration_s: Math.round(this.elapsedSeconds),
+            score: this.score,
+          });
           this.emitHud();
         }
       }
@@ -1132,6 +1288,7 @@ export class GameEngine {
       runMedal: this.runMedal,
       runBonusStars: this.runBonusStars,
       runStarsDoubled: this.runStarsDoubled,
+      reviveUsedThisRun: this.reviveUsedThisRun,
       isNewBest: this.isNewBest,
       missionToast: this.missionToast,
       playerX: this.physics.position.x,

@@ -22,6 +22,8 @@ import { STAGES } from '../game/Stages';
 
 interface StartOverlayProps {
   ready: boolean;
+  loadProgress: number;
+  touchEnabled: boolean;
   mood: LightingMood;
   progression: ProgressionState;
   onChangeMood: (mood: LightingMood) => void;
@@ -31,6 +33,8 @@ interface StartOverlayProps {
 
 export const StartOverlay: React.FC<StartOverlayProps> = ({
   ready,
+  loadProgress,
+  touchEnabled,
   mood,
   progression,
   onChangeMood,
@@ -38,8 +42,9 @@ export const StartOverlay: React.FC<StartOverlayProps> = ({
   onOpenHangar,
 }) => {
   const [mode, setMode] = useState<GameMode>('journey');
-  const [selectedStageId, setSelectedStageId] = useState<string>(STAGES[0].id);
-  const [freeZone, setFreeZone] = useState<ZoneId>('bedroom');
+  // Default new players straight into Harbor Bridge Slalom (showcases Jade Harbor immediately!)
+  const [selectedStageId, setSelectedStageId] = useState<string>('stage_3_skyline');
+  const [freeZone, setFreeZone] = useState<ZoneId>('city');
 
   const activePlane =
     PLANE_CATALOG.find((p) => p.id === progression.selectedPlane) ?? PLANE_CATALOG[0];
@@ -200,7 +205,7 @@ export const StartOverlay: React.FC<StartOverlayProps> = ({
               ? mode === 'journey'
                 ? `Play Stage ${selectedStage.number}`
                 : 'Take Flight'
-              : 'Loading...'}
+              : `Loading ${loadProgress}%...`}
           </button>
           <button className="secondary-btn" disabled={!ready} onClick={onOpenHangar}>
             <Wrench size={15} />
@@ -208,17 +213,26 @@ export const StartOverlay: React.FC<StartOverlayProps> = ({
           </button>
         </div>
 
-        {/* Single-Line Clean Key Hints (Zero Wrapping) */}
+        {/* Single-Line Clean Hints (Touch-aware for Playgama 1.4.7!) */}
         <div className="clean-footer-hints">
-          <span>
-            <span className="kbd">WASD</span> / <span className="kbd">Arrows</span> Fly
-          </span>
-          <span>
-            <span className="kbd">Space</span> Boost
-          </span>
-          <span>
-            <span className="kbd">C</span> Cam
-          </span>
+          {touchEnabled ? (
+            <>
+              <span>Drag left stick to steer</span>
+              <span>Tap Boost to surge</span>
+            </>
+          ) : (
+            <>
+              <span>
+                <span className="kbd">WASD</span> / <span className="kbd">Arrows</span> Fly
+              </span>
+              <span>
+                <span className="kbd">Space</span> Boost
+              </span>
+              <span>
+                <span className="kbd">C</span> Cam
+              </span>
+            </>
+          )}
           <span className="active-plane-tag" style={{ color: activePlane.accent }}>
             {activePlane.name}
           </span>

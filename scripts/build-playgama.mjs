@@ -13,10 +13,12 @@ execSync('npm run build', { cwd: rootDir, stdio: 'inherit' });
 fs.rmSync(pgDir, { recursive: true, force: true });
 fs.cpSync(distDir, pgDir, { recursive: true });
 
-// 1. Inject Playgama Bridge v2 SDK as the FIRST script in <head>
+// 1. Inject Playgama Bridge v2 SDK + gameVersion BEFORE initialize() as the FIRST scripts in <head>
 const htmlPath = path.join(pgDir, 'index.html');
 let html = fs.readFileSync(htmlPath, 'utf8');
-const sdkTag = '    <script src="https://bridge.playgama.com/v2/stable/playgama-bridge.js"></script>\n';
+const sdkTag =
+  '    <script src="https://bridge.playgama.com/v2/stable/playgama-bridge.js"></script>\n' +
+  '    <script>if(window.bridge){window.bridge.gameVersion="2.1.0";}</script>\n';
 if (!html.includes('playgama-bridge.js')) {
   html = html.replace('<head>\n', `<head>\n${sdkTag}`);
 }
