@@ -133,6 +133,10 @@ export class ProgressionStore {
   }
 
   private load(): ProgressionState {
+    // Playgama 3.2.1: never read browser localStorage when running on Playgama (Bridge Storage only)
+    if (portalSDK.getProvider() === 'playgama' || (typeof window !== 'undefined' && Boolean(window.bridge))) {
+      return this.cloneState(DEFAULT_STATE);
+    }
     try {
       const raw =
         portalSDK.readCloudData(STORAGE_KEY) ||
@@ -148,6 +152,8 @@ export class ProgressionStore {
   private save(): void {
     const serialized = JSON.stringify(this.state);
     portalSDK.writeCloudData(STORAGE_KEY, serialized);
+    // Playgama 3.2.1: progress goes through Bridge Storage only on Playgama
+    if (portalSDK.getProvider() === 'playgama') return;
     try {
       window.localStorage.setItem(STORAGE_KEY, serialized);
     } catch {

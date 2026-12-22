@@ -47,7 +47,7 @@ interface PokiSDK {
   rewardedBreak?: () => Promise<boolean>;
 }
 
-export const GAME_VERSION = '2.1.0';
+export const GAME_VERSION = '2.2.0';
 
 interface PlaygamaBridge {
   gameVersion?: string;
@@ -101,6 +101,7 @@ class PortalSDKBridge {
   private initPromise: Promise<void> | null = null;
   private isGameplayActive = false;
   private portalMuteAudio = false;
+  private language = 'en';
   private muteListeners = new Set<(muted: boolean) => void>();
   private pauseListeners = new Set<(paused: boolean) => void>();
   private adListenersBound = false;
@@ -118,6 +119,11 @@ class PortalSDKBridge {
           window.bridge.gameVersion = GAME_VERSION;
           await window.bridge.initialize();
           const b = window.bridge;
+
+          // Playgama 3.4.2: read platform language once after initialization (default English)
+          if (typeof b.platform?.language === 'string' && b.platform.language.length > 0) {
+            this.language = b.platform.language.toLowerCase();
+          }
 
           // Respect initial platform audio state
           if (typeof b.platform?.isAudioEnabled === 'boolean') {
@@ -182,6 +188,10 @@ class PortalSDKBridge {
 
   getProvider(): PortalProvider {
     return this.provider;
+  }
+
+  getLanguage(): string {
+    return this.language || 'en';
   }
 
   isRewardedSupported(): boolean {

@@ -18,7 +18,7 @@ const htmlPath = path.join(pgDir, 'index.html');
 let html = fs.readFileSync(htmlPath, 'utf8');
 const sdkTag =
   '    <script src="https://bridge.playgama.com/v2/stable/playgama-bridge.js"></script>\n' +
-  '    <script>if(window.bridge){window.bridge.gameVersion="2.1.0";}</script>\n';
+  '    <script>if(window.bridge){window.bridge.gameVersion="2.2.0";}</script>\n';
 if (!html.includes('playgama-bridge.js')) {
   html = html.replace('<head>\n', `<head>\n${sdkTag}`);
 }

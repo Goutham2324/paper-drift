@@ -93,12 +93,12 @@ export const STAGES: StageSpec[] = [
     silverBonusStars: 9,
     bronzeBonusStars: 6,
     rings: [
-      { pos: [0, 19, -182], zone: 'city' },
-      { pos: [0, 8.2, -215], radius: 5.8, zone: 'city' }, // Thrilling Bridge Underpass!
-      { pos: [-26, 20, -252], rotY: 0.32, zone: 'city' },
-      { pos: [-38, 28, -272], rotY: -0.25, zone: 'city' }, // Park Fountain Thermal Climb!
-      { pos: [14, 24, -304], rotY: 0.25, zone: 'city' },
-      { pos: [0, 20, -334], radius: 8.2, zone: 'city', isGate: true },
+      { pos: [0, 15.8, -180], radius: 6.4, zone: 'city' },
+      { pos: [0, 6.8, -217], radius: 7.4, zone: 'city' }, // Forgiving Bridge Underpass!
+      { pos: [-20, 16.5, -254], rotY: 0.28, radius: 6.6, zone: 'city' },
+      { pos: [-34, 24.5, -276], rotY: -0.22, radius: 6.8, zone: 'city' }, // Park Fountain Thermal Climb!
+      { pos: [10, 22, -306], rotY: 0.22, radius: 6.8, zone: 'city' },
+      { pos: [0, 20, -334], radius: 9.0, zone: 'city', isGate: true },
     ],
   },
   {

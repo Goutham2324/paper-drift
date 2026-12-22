@@ -660,7 +660,8 @@ export class GameEngine {
     }
     this.keys.add(code);
 
-    if (code === 'Escape' || code === 'KeyP') {
+    // Playgama 1.5.2: do not bind Escape (browsers reserve Esc for exiting fullscreen). Use P to pause.
+    if (code === 'KeyP') {
       if (this.phase === 'playing') this.pause();
       else if (this.phase === 'paused') this.resume();
     } else if ((code === 'Enter' || code === 'Space') && this.phase === 'crashed') {

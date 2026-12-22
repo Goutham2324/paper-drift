@@ -141,7 +141,7 @@ function createSeamlessNormalMap(size = 256): THREE.CanvasTexture {
  */
 function createSeamlessCausticMap(size = 256): THREE.CanvasTexture {
   const rand = mulberry32(4242);
-  const numPts = 42;
+  const numPts = 28;
   const pts: Array<[number, number]> = [];
   for (let i = 0; i < numPts; i++) {
     pts.push([rand(), rand()]);
@@ -204,7 +204,7 @@ function createSeamlessFoamNoiseMap(size = 256): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')!;
   const img = ctx.createImageData(size, size);
 
-  const numPts = 58;
+  const numPts = 34;
   const pts: Array<[number, number]> = [];
   for (let i = 0; i < numPts; i++) {
     pts.push([rand(), rand()]);
@@ -386,12 +386,12 @@ export class WaterSystem {
   constructor(mood: LightingMood) {
     this.group.name = 'JadeHarborWaterSystem';
 
-    this.normalMap = createSeamlessNormalMap(256);
-    this.causticMap = createSeamlessCausticMap(256);
-    this.foamNoiseMap = createSeamlessFoamNoiseMap(256);
-    this.seabedMap = createSeabedTexture(512);
+    this.normalMap = createSeamlessNormalMap(128);
+    this.causticMap = createSeamlessCausticMap(128);
+    this.foamNoiseMap = createSeamlessFoamNoiseMap(128);
+    this.seabedMap = createSeabedTexture(256);
 
-    this.reflectionRT = new THREE.WebGLRenderTarget(640, 360, {
+    this.reflectionRT = new THREE.WebGLRenderTarget(512, 288, {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       type: THREE.HalfFloatType,
@@ -429,8 +429,8 @@ export class WaterSystem {
 
     // 3. Single Seamless Warped-Density Water Surface Mesh (dense quads in hero harbor, smooth out to horizon!)
     // Spans Z ∈ [-1300, -155.8] so ZERO water ever bleeds underneath the wooden terrace or Office floor!
-    const segX = 164;
-    const segZ = 164;
+    const segX = 112;
+    const segZ = 112;
     const waterGeo = new THREE.PlaneGeometry(1, 1, segX, segZ);
     const wPos = waterGeo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < wPos.count; i++) {
