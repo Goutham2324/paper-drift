@@ -50,6 +50,7 @@ export class FlightPhysics {
   }
 
   private nearMissCooldown = 0;
+  private graceTimer = 1.8;
   private wasBoosting = false;
   private readonly forward = new THREE.Vector3();
   private readonly planeRadius = 0.72;
@@ -75,6 +76,7 @@ export class FlightPhysics {
     this.isBoosting = false;
     this.wasBoosting = false;
     this.nearMissCooldown = 0;
+    this.graceTimer = 1.8;
     this.computeForward();
     this.velocity.copy(this.forward).multiplyScalar(this.speed);
   }
@@ -117,6 +119,7 @@ export class FlightPhysics {
 
     const clampedDt = Math.min(dt, 0.05);
     this.nearMissCooldown = Math.max(0, this.nearMissCooldown - clampedDt);
+    this.graceTimer = Math.max(0, this.graceTimer - clampedDt);
 
     // 1. Turning & graceful banking roll
     const turnRate = 1.58 * this.tuning.agilityMult;
@@ -236,14 +239,19 @@ export class FlightPhysics {
       this.pitch = Math.min(this.pitch, -0.08);
     }
 
-    // Floor / Harbor water touch
+    // Floor / Harbor water touch (soft skip bounce during 1.8s grace window after spawn/revive!)
     if (this.position.y <= this.worldBounds.minY) {
-      events.crashed = true;
-      events.crashReason = this.position.z < -156 ? 'Skimmed the harbor surface' : 'Touched down on the floor';
-      return events;
+      if (this.graceTimer > 0) {
+        this.position.y = this.worldBounds.minY + 1.4;
+        this.pitch = Math.max(this.pitch, 0.14);
+      } else {
+        events.crashed = true;
+        events.crashReason = this.position.z < -156 ? 'Skimmed the harbor surface' : 'Touched down on the floor';
+        return events;
+      }
     }
 
-    // 9. AABB collision + near-miss swoosh detection
+    // 9. AABB collision + forgiving side-graze wing-skim bounce + near-miss swoosh detection
     let minSurfaceDist = Infinity;
     for (const box of colliders) {
       const cx = THREE.MathUtils.clamp(this.position.x, box.min.x, box.max.x);
@@ -255,6 +263,20 @@ export class FlightPhysics {
       const distSq = dx * dx + dy * dy + dz * dz;
 
       if (distSq < this.planeRadius * this.planeRadius) {
+        const horiz = Math.hypot(dx, dz);
+        // Gentle wing-skim deflection during spawn grace OR glancing side grazes (boosts flow & retention!)
+        if (this.graceTimer > 0 || (horiz > Math.abs(dy) * 1.1 && this.speed < 27)) {
+          const inv = 1 / Math.max(Math.sqrt(distSq), 0.01);
+          this.position.x += dx * inv * 1.45;
+          this.position.y += Math.max(0.25, dy * inv * 0.9);
+          this.position.z += dz * inv * 1.45;
+          this.speed = Math.max(12, this.speed * 0.88);
+          if (this.nearMissCooldown <= 0) {
+            events.nearMiss = true;
+            this.nearMissCooldown = 1.4;
+          }
+          continue;
+        }
         events.crashed = true;
         events.crashReason = box.label ? `Clipped ${box.label}` : 'Clipped an obstacle';
         return events;

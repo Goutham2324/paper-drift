@@ -47,6 +47,8 @@ const INITIAL_HUD: HudSnapshot = {
   reviveUsedThisRun: false,
   isNewBest: false,
   missionToast: null,
+  discoveredLandmarks: [],
+  sessionSeconds: 0,
   playerX: 0,
   playerZ: 38,
   playerYaw: 0,

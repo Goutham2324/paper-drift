@@ -76,7 +76,13 @@ export const HUD: React.FC<HUDProps> = ({
               <strong>{hud.progression.starBank}</strong>
             </span>
             <span>
+              WONDERS <strong>{hud.discoveredLandmarks.length}/6</strong>
+            </span>
+            <span>
               PTS <strong>{hud.score}</strong>
+            </span>
+            <span style={{ color: 'var(--muted)' }}>
+              {Math.floor(hud.sessionSeconds / 60)}:{String(hud.sessionSeconds % 60).padStart(2, '0')}
             </span>
           </div>
         </div>
@@ -152,7 +158,7 @@ export const HUD: React.FC<HUDProps> = ({
           <button className="icon-btn" onClick={onRespawn} title="Checkpoint Respawn (R)">
             <RotateCcw size={14} />
           </button>
-          <button className="icon-btn" onClick={onPause} title="Pause (Esc)">
+          <button className="icon-btn" onClick={onPause} title="Pause (P)">
             <Pause size={14} />
           </button>
         </div>
@@ -250,27 +256,35 @@ export const HUD: React.FC<HUDProps> = ({
                 }}
               >
                 <span className="telemetry-label" style={{ textAlign: 'center', fontSize: 9, letterSpacing: '0.12em' }}>
-                  Explore Map
+                  Explore Wonders {hud.discoveredLandmarks.length}/6
                 </span>
                 <svg width={136} height={114} viewBox="0 0 136 114">
                   <rect x={2} y={2} width={132} height={110} rx={10} fill="rgba(14, 48, 76, 0.55)" stroke="rgba(255, 224, 150, 0.25)" />
                   {/* Bridge marker */}
                   <line x1={mapX(-44)} y1={mapY(-215)} x2={mapX(44)} y2={mapY(-215)} stroke="#d95b43" strokeWidth={2} />
-                  {landmarks.map((lm) => (
-                    <g key={lm.label} transform={`translate(${mapX(lm.x)}, ${mapY(lm.z)})`}>
-                      <circle r={3} fill={lm.col} />
-                      <text
-                        y={-5}
-                        textAnchor="middle"
-                        fill={lm.col}
-                        fontSize={7.5}
-                        fontWeight={700}
-                        fontFamily="monospace"
-                      >
-                        {lm.label}
-                      </text>
-                    </g>
-                  ))}
+                  {landmarks.map((lm) => {
+                    const found = hud.discoveredLandmarks.includes(lm.label);
+                    return (
+                      <g key={lm.label} transform={`translate(${mapX(lm.x)}, ${mapY(lm.z)})`}>
+                        <circle
+                          r={found ? 4 : 3}
+                          fill={found ? '#ffd166' : lm.col}
+                          stroke={found ? '#fff8dc' : 'none'}
+                          strokeWidth={found ? 1.2 : 0}
+                        />
+                        <text
+                          y={-6}
+                          textAnchor="middle"
+                          fill={found ? '#ffd166' : lm.col}
+                          fontSize={7.5}
+                          fontWeight={700}
+                          fontFamily="monospace"
+                        >
+                          {found ? `✓${lm.label}` : lm.label}
+                        </text>
+                      </g>
+                    );
+                  })}
                   {/* Player paper-plane arrow */}
                   <g transform={`translate(${px}, ${py}) rotate(${deg})`}>
                     <polygon points="0,-6 4.5,5 0,2.5 -4.5,5" fill="#ffd166" stroke="#1f1612" strokeWidth={0.8} />

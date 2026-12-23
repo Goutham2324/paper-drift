@@ -27,7 +27,7 @@ export class ProceduralTextures {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(repeatX, repeatY);
-    tex.anisotropy = 8;
+    tex.anisotropy = 4;
     if (srgb) {
       tex.colorSpace = THREE.SRGBColorSpace;
     }
@@ -727,7 +727,7 @@ export class ProceduralTextures {
     }
 
     const tex = new THREE.CanvasTexture(finalCanvas);
-    tex.anisotropy = 8;
+    tex.anisotropy = 4;
     tex.colorSpace = THREE.SRGBColorSpace;
     this.cache.set(key, tex);
     return tex;

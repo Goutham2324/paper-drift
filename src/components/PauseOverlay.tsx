@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
   Award,
@@ -10,7 +10,7 @@ import {
   Trophy,
   Wrench,
 } from 'lucide-react';
-import { HudSnapshot } from '../game/types';
+import { HudSnapshot, PLANE_CATALOG } from '../game/types';
 import { portalSDK } from '../game/PortalSDK';
 
 interface PauseOverlayProps {
@@ -38,11 +38,39 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
 }) => {
   const [doubling, setDoubling] = useState(false);
   const [reviving, setReviving] = useState(false);
+  const [autoNextSec, setAutoNextSec] = useState<number | null>(null);
 
   const isCrashed = hud.phase === 'crashed';
   const isCompleted = hud.phase === 'completed';
+
+  // Smooth 6s auto-advance countdown on Stage Complete to chain players effortlessly into the next flight!
+  useEffect(() => {
+    if (!isCompleted || !hud.hasNextStage || doubling) {
+      setAutoNextSec(null);
+      return;
+    }
+    setAutoNextSec(6);
+    const id = window.setInterval(() => {
+      setAutoNextSec((prev) => {
+        if (prev === null) return null;
+        if (prev <= 1) {
+          window.clearInterval(id);
+          onNextStage();
+          return null;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [isCompleted, hud.hasNextStage, hud.activeStageId, doubling]);
   const provider = portalSDK.getProvider();
   const rewardedAllowed = portalSDK.isRewardedSupported();
+  const nextLockedPlane = PLANE_CATALOG.find(
+    (p) => !hud.progression.unlockedPlanes.includes(p.id)
+  );
+  const starsNeeded = nextLockedPlane
+    ? Math.max(0, nextLockedPlane.cost - hud.progression.starBank)
+    : 0;
 
   const mins = Math.floor(hud.elapsedSeconds / 60);
   const secs = Math.floor(hud.elapsedSeconds % 60)
@@ -134,6 +162,41 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
           </div>
         </div>
 
+        {nextLockedPlane && (
+          <div
+            style={{
+              width: '100%',
+              padding: '9px 12px',
+              borderRadius: 12,
+              background: 'rgba(255, 213, 128, 0.08)',
+              border: '1px solid rgba(255, 213, 128, 0.22)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+              <span style={{ color: '#f3ede2' }}>
+                Next Plane: <strong style={{ color: nextLockedPlane.accent }}>{nextLockedPlane.name}</strong>
+              </span>
+              <span className="mono" style={{ color: 'var(--gold)' }}>
+                {starsNeeded === 0 ? 'READY TO UNLOCK!' : `${starsNeeded} ★ to go`}
+              </span>
+            </div>
+            <div style={{ height: 5, borderRadius: 99, background: 'rgba(255,255,255,0.1)', overflow: 'hidden' }}>
+              <div
+                style={{
+                  height: '100%',
+                  width: `${Math.min(100, Math.round((hud.progression.starBank / nextLockedPlane.cost) * 100))}%`,
+                  background: 'linear-gradient(90deg, #ffbe6b, #f2784b)',
+                  borderRadius: 99,
+                  transition: 'width 0.3s ease',
+                }}
+              />
+            </div>
+          </div>
+        )}
+
         <div className="modal-actions">
           {isCrashed && !hud.reviveUsedThisRun && rewardedAllowed && (
             <button className="reward-cta-btn" disabled={reviving} onClick={handleRevive}>
@@ -164,7 +227,7 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
             </button>
           ) : isCompleted && hud.hasNextStage ? (
             <button className="cta-btn" onClick={onNextStage}>
-              Next Stage
+              {autoNextSec !== null ? `Next Stage (${autoNextSec}s)` : 'Next Stage'}
               <ArrowRight size={17} />
             </button>
           ) : isCompleted ? (

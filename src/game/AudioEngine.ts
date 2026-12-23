@@ -1,10 +1,12 @@
 import { ZoneId } from './types';
 
+type SfxKey = 'ring' | 'star' | 'boost' | 'crash' | 'nearmiss';
+
 /**
- * Zero-dependency Web Audio API procedural soundscape:
- * - Dynamic filtered wind noise tied to airspeed & banking roll
- * - Warm ambient chord pad that gently evolves across Bedroom -> Office -> City
- * - Musical pentatonic chimes for rings, stars, thermals, boost, and near-misses
+ * Hybrid Audio Engine (Playgama 3.3.2 ready!):
+ * - Automatically loads real compressed audio files from ./audio/*.mp3 when present:
+ *   bgm_ambient.mp3, sfx_ring.mp3, sfx_star.mp3, sfx_boost.mp3, sfx_crash.mp3, sfx_nearmiss.mp3
+ * - Safely falls back to the built-in Web Audio soundscape until custom .mp3/.ogg files are added.
  */
 export class AudioEngine {
   private ctx: AudioContext | null = null;
@@ -17,6 +19,9 @@ export class AudioEngine {
   private initialized = false;
   private muted = false;
   private currentZone: ZoneId = 'bedroom';
+  private sfxBuffers = new Map<SfxKey, AudioBuffer>();
+  private bgmAudio: HTMLAudioElement | null = null;
+  private useExternalBgm = false;
 
   init(): void {
     if (this.initialized) {
@@ -103,12 +108,83 @@ export class AudioEngine {
     }
 
     this.initialized = true;
+    void this.tryLoadExternalAudio();
+  }
+
+  private async tryLoadExternalAudio(): Promise<void> {
+    if (!this.ctx) return;
+    const base = import.meta.env.BASE_URL || './';
+    const files: Array<[SfxKey, string]> = [
+      ['ring', `${base}audio/sfx_ring.mp3`],
+      ['star', `${base}audio/sfx_star.mp3`],
+      ['boost', `${base}audio/sfx_boost.mp3`],
+      ['crash', `${base}audio/sfx_crash.mp3`],
+      ['nearmiss', `${base}audio/sfx_nearmiss.mp3`],
+    ];
+    await Promise.all(
+      files.map(async ([key, url]) => {
+        try {
+          const res = await fetch(url);
+          if (!res.ok) return;
+          const ct = res.headers.get('content-type') || '';
+          if (ct.includes('text/html')) return;
+          const arr = await res.arrayBuffer();
+          if (this.ctx) {
+            const buf = await this.ctx.decodeAudioData(arr);
+            this.sfxBuffers.set(key, buf);
+          }
+        } catch {
+          // File not supplied yet — keep graceful fallback
+        }
+      })
+    );
+
+    // Optional looping ambient music track (muted cleanly via master state)
+    try {
+      const bgmUrl = `${base}audio/bgm_ambient.mp3`;
+      const probe = await fetch(bgmUrl, { method: 'HEAD' });
+      const ct = probe.headers.get('content-type') || '';
+      if (probe.ok && !ct.includes('text/html')) {
+        const audio = new Audio(bgmUrl);
+        audio.loop = true;
+        audio.volume = this.muted ? 0 : 0.34;
+        this.bgmAudio = audio;
+        this.useExternalBgm = true;
+        if (this.padGain && this.ctx) {
+          this.padGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.25);
+        }
+        if (!this.muted) {
+          void audio.play().catch(() => {});
+        }
+      }
+    } catch {
+      // Optional track not present
+    }
+  }
+
+  private playBuffer(key: SfxKey, volume = 0.75, playbackRate = 1.0): boolean {
+    const buf = this.sfxBuffers.get(key);
+    if (!buf || !this.ctx || !this.masterGain) return false;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = playbackRate;
+    const g = this.ctx.createGain();
+    g.gain.value = volume;
+    src.connect(g);
+    g.connect(this.masterGain);
+    src.start();
+    return true;
   }
 
   setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.72, this.ctx.currentTime, 0.08);
+    }
+    if (this.bgmAudio) {
+      this.bgmAudio.volume = muted ? 0 : 0.34;
+      if (muted) this.bgmAudio.pause();
+      else void this.bgmAudio.play().catch(() => {});
     }
   }
 
@@ -119,6 +195,7 @@ export class AudioEngine {
   setZone(zone: ZoneId): void {
     if (zone === this.currentZone) return;
     this.currentZone = zone;
+    if (this.useExternalBgm) return;
     if (!this.ctx || this.padOscs.length < 4) return;
 
     // Subtle harmonic shift as player flies between worlds
@@ -156,6 +233,7 @@ export class AudioEngine {
 
   playRingChime(combo: number, isGate = false): void {
     if (!this.ctx || !this.masterGain) return;
+    if (this.playBuffer('ring', isGate ? 0.9 : 0.72, 1 + Math.min(combo, 6) * 0.04)) return;
     const now = this.ctx.currentTime;
     const scale = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.5];
     const baseFreq = scale[Math.min(combo, scale.length - 1)];
@@ -180,6 +258,7 @@ export class AudioEngine {
 
   playStarSparkle(): void {
     if (!this.ctx || !this.masterGain) return;
+    if (this.playBuffer('star', 0.75)) return;
     const now = this.ctx.currentTime;
     const freqs = [987.77, 1318.51, 1567.98];
     freqs.forEach((freq, i) => {
@@ -200,6 +279,7 @@ export class AudioEngine {
 
   playBoostWhoosh(): void {
     if (!this.ctx || !this.masterGain) return;
+    if (this.playBuffer('boost', 0.65)) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -217,6 +297,7 @@ export class AudioEngine {
 
   playNearMiss(): void {
     if (!this.ctx || !this.masterGain) return;
+    if (this.playBuffer('nearmiss', 0.68)) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -234,6 +315,7 @@ export class AudioEngine {
 
   playPaperCrumple(): void {
     if (!this.ctx || !this.masterGain) return;
+    if (this.playBuffer('crash', 0.85)) return;
     const now = this.ctx.currentTime;
     const dur = 0.28;
     const buf = this.ctx.createBuffer(1, Math.floor(this.ctx.sampleRate * dur), this.ctx.sampleRate);
@@ -279,6 +361,11 @@ export class AudioEngine {
   }
 
   dispose(): void {
+    if (this.bgmAudio) {
+      this.bgmAudio.pause();
+      this.bgmAudio = null;
+    }
+    this.useExternalBgm = false;
     if (this.ctx) {
       void this.ctx.close();
       this.ctx = null;

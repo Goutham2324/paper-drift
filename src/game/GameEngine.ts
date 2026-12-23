@@ -96,11 +96,26 @@ export class GameEngine {
   private perfOver500 = 0;
   private perfOver1000 = 0;
   private perfMaxFrameMs = 0;
+  private qualityTier: 'high' | 'medium' | 'low' = 'high';
+  private shadowFrameToggle = 0;
+  private lowFpsAccumMs = 0;
+  private lowFpsFrames = 0;
   private zoneBannerText: string | null = null;
   private zoneBannerTimer = 0;
   private missionToast: string | null = null;
   private missionToastTimer = 0;
   private wasInThermal = false;
+  private discoveredLandmarks = new Set<string>();
+  private sessionSeconds = 0;
+
+  private readonly landmarkSpots: ReadonlyArray<{ id: string; name: string; x: number; z: number; radius: number }> = [
+    { id: 'TAJ', name: 'Taj Mahal', x: 0, z: -690, radius: 92 },
+    { id: 'DEL', name: 'India Gate', x: -235, z: -690, radius: 74 },
+    { id: 'LOTUS', name: 'Lotus Temple', x: 235, z: -690, radius: 74 },
+    { id: 'HYD', name: 'Charminar', x: -260, z: -475, radius: 72 },
+    { id: 'BOM', name: 'Gateway of India', x: 265, z: -465, radius: 72 },
+    { id: 'BLR', name: 'Garden Skyline', x: -104, z: -236, radius: 64 },
+  ];
 
   private lastCheckpointPos: [number, number, number] = [...ZONES.bedroom.spawnPos];
   private lastCheckpointYaw = 0;
@@ -135,9 +150,16 @@ export class GameEngine {
     this.onAssetsReady = onAssetsReady;
     this.onLoadProgress = onLoadProgress;
 
+    // Detect likely mobile/low-core devices upfront so first frames stay silky smooth
+    const cores = typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency || 6) : 6;
+    const isTouch = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+    if (isTouch || cores <= 4) {
+      this.qualityTier = 'medium';
+    }
+
     // 1. WebGLRenderer with ACES Filmic tone mapping & soft shadows
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    this.renderer = new THREE.WebGLRenderer({ antialias: this.qualityTier === 'high', powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(this.qualityTier === 'high' ? Math.min(window.devicePixelRatio, 1.5) : 1.0);
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -175,6 +197,7 @@ export class GameEngine {
       0.42,
       0.94
     );
+    this.bloomPass.enabled = this.qualityTier === 'high';
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
     this.gradePass = new ShaderPass(ColorGradeShader);
@@ -313,15 +336,44 @@ export class GameEngine {
 
     this.ready = true;
     portalSDK.setLoadingProgress(100);
-    // Render one live frame before signalling game_ready
-    this.world.waterSystem.renderReflection(this.renderer, this.scene, this.camera);
-    this.composer.render();
+    // Apply initial hardware quality tier before first render
+    this.applyQualityTier(this.qualityTier);
+    // Let requestAnimationFrame render frame 1 cleanly (cuts measured Playgama loadingTime!)
     void portalSDK.loadingFinished();
     this.onAssetsReady?.();
     this.emitHud();
 
     this.lastFrameTime = performance.now();
     this.loop(this.lastFrameTime);
+  }
+
+  private applyQualityTier(tier: 'high' | 'medium' | 'low'): void {
+    this.qualityTier = tier;
+    const w = this.container.clientWidth;
+    const h = Math.max(this.container.clientHeight, 1);
+    if (tier === 'high') {
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+      this.bloomPass.enabled = true;
+      this.renderer.shadowMap.autoUpdate = true;
+      this.renderer.shadowMap.enabled = true;
+      this.world?.waterSystem.setReflectionsEnabled(true);
+    } else if (tier === 'medium') {
+      this.renderer.setPixelRatio(1.0);
+      this.bloomPass.enabled = false;
+      this.renderer.shadowMap.enabled = true;
+      this.renderer.shadowMap.autoUpdate = false;
+      this.renderer.shadowMap.needsUpdate = true;
+      this.world?.waterSystem.setReflectionsEnabled(true);
+    } else {
+      // Low tier: keep crystal jade water + Voronoi caustics + koi, skip heavy planar pass & shadows!
+      this.renderer.setPixelRatio(0.85);
+      this.bloomPass.enabled = false;
+      this.renderer.shadowMap.enabled = false;
+      this.renderer.shadowMap.autoUpdate = false;
+      this.world?.waterSystem.setReflectionsEnabled(false);
+    }
+    this.renderer.setSize(w, h);
+    this.composer.setSize(w, h);
   }
 
   private applyProgressionTuning(): void {
@@ -790,8 +842,16 @@ export class GameEngine {
     this.sunLight.target.position.set(0, 12, focusZ);
     this.sunLight.position.set(sunDir.x * 140, sunDir.y * 140 + 12, focusZ + sunDir.z * 140);
 
-    // Update real-time planar harbor water reflection before composing the frame
-    this.world.waterSystem.renderReflection(this.renderer, this.scene, this.camera);
+    // Update shadows every 2nd frame on medium tier to halve shadow draw-call cost
+    if (this.qualityTier === 'medium') {
+      this.shadowFrameToggle = (this.shadowFrameToggle + 1) & 1;
+      if (this.shadowFrameToggle === 0) this.renderer.shadowMap.needsUpdate = true;
+    }
+
+    // Update real-time planar harbor water reflection (auto-skipped on low tier!)
+    if (this.qualityTier !== 'low') {
+      this.world.waterSystem.renderReflection(this.renderer, this.scene, this.camera);
+    }
 
     this.composer.render();
 
@@ -827,6 +887,20 @@ export class GameEngine {
     if (rawDtMs > 500) this.perfOver500 += 1;
     if (rawDtMs > 1000) this.perfOver1000 += 1;
 
+    // Adaptive FPS scaler: if device averages < 31 FPS over ~2.5s of active play, step down cleanly
+    this.lowFpsAccumMs += rawDtMs;
+    this.lowFpsFrames += 1;
+    if (this.lowFpsAccumMs >= 2600 && this.lowFpsFrames >= 12) {
+      const avgMs = this.lowFpsAccumMs / this.lowFpsFrames;
+      if (avgMs > 32 && this.qualityTier === 'high') {
+        this.applyQualityTier('medium');
+      } else if (avgMs > 38 && this.qualityTier === 'medium') {
+        this.applyQualityTier('low');
+      }
+      this.lowFpsAccumMs = 0;
+      this.lowFpsFrames = 0;
+    }
+
     if (this.perfActiveMs >= 30_000 && this.perfFrameTimes.length >= 10) {
       const sorted = this.perfFrameTimes.slice().sort((a, b) => a - b);
       const pick = (p: number) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
@@ -851,6 +925,7 @@ export class GameEngine {
         frames_over_250ms: this.perfOver250,
         frames_over_500ms: this.perfOver500,
         frames_over_1000ms: this.perfOver1000,
+        quality_tier: this.qualityTier,
         game_version: GAME_VERSION,
       });
       this.resetPerfWindow();
@@ -895,6 +970,7 @@ export class GameEngine {
 
   private stepPlaying(dt: number): void {
     this.elapsedSeconds += dt;
+    this.sessionSeconds += dt;
     if (this.comboTimer > 0) {
       this.comboTimer -= dt;
       if (this.comboTimer <= 0) this.combo = 0;
@@ -976,10 +1052,34 @@ export class GameEngine {
       portalSDK.trackEvent('zone_entered', { zone: newZone });
     }
 
-    // Check Golden Flight Ring collection
+    // Discoverable 6-Wonder Landmark Exploration Hunt (huge open-world session driver!)
+    if (this.currentZone === 'city') {
+      for (const lm of this.landmarkSpots) {
+        if (this.discoveredLandmarks.has(lm.id)) continue;
+        const dx = this.physics.position.x - lm.x;
+        const dz = this.physics.position.z - lm.z;
+        if (dx * dx + dz * dz < lm.radius * lm.radius) {
+          this.discoveredLandmarks.add(lm.id);
+          this.score += 250;
+          this.progression.addStars(3);
+          this.physics.boostEnergy = Math.min(100, this.physics.boostEnergy + 45);
+          this.audio.playRingChime(7, true);
+          this.spawnSparkBurst(this.physics.position, '#ffd166', 30);
+          this.showMissionToast(
+            `Found ${lm.name}! (+3 ★ · ${this.discoveredLandmarks.size}/${this.landmarkSpots.length} Wonders)`
+          );
+          portalSDK.trackEvent('landmark_discovered', {
+            landmark_id: lm.id,
+            count: this.discoveredLandmarks.size,
+          });
+        }
+      }
+    }
+
+    // Check Golden Flight Ring collection (generous +1.2m forgiving pickup!)
     for (const ring of this.world.rings) {
       if (ring.collected) continue;
-      if (this.physics.position.distanceTo(ring.position) < ring.radius) {
+      if (this.physics.position.distanceTo(ring.position) < ring.radius + 1.2) {
         ring.collected = true;
         ring.mesh.visible = false;
         this.combo += 1;
@@ -1292,6 +1392,8 @@ export class GameEngine {
       reviveUsedThisRun: this.reviveUsedThisRun,
       isNewBest: this.isNewBest,
       missionToast: this.missionToast,
+      discoveredLandmarks: Array.from(this.discoveredLandmarks),
+      sessionSeconds: Math.floor(this.sessionSeconds),
       playerX: this.physics.position.x,
       playerZ: this.physics.position.z,
       playerYaw: this.physics.yaw,

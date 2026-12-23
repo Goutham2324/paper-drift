@@ -360,6 +360,7 @@ export class WaterSystem {
 
   // Planar reflection state (mirror camera + half-res linear WebGLRenderTarget)
   private reflectionRT: THREE.WebGLRenderTarget;
+  private reflectionsEnabled = true;
   private virtualCamera = new THREE.PerspectiveCamera();
   private textureMatrix = new THREE.Matrix4();
   private reflectorPlane = new THREE.Plane();
@@ -473,6 +474,7 @@ export class WaterSystem {
         uSkyHorizon: { value: p.skyHorizon.clone() },
         uSkyTop: { value: p.skyTop.clone() },
         uReflStrength: { value: look.reflectionStrength },
+        uUsePlanarRefl: { value: 1.0 },
         uCausticStrength: { value: look.causticStrength },
         uSpecIntensity: { value: look.specIntensity },
         uBoat0: { value: this.boatUniforms[0] },
@@ -542,6 +544,7 @@ export class WaterSystem {
         uniform vec3 uSkyHorizon;
         uniform vec3 uSkyTop;
         uniform float uReflStrength;
+        uniform float uUsePlanarRefl;
         uniform float uCausticStrength;
         uniform float uSpecIntensity;
         uniform vec4 uBoat0;
@@ -665,7 +668,7 @@ export class WaterSystem {
           vec3 skyFallback = mix(uSkyHorizon, uSkyTop, pow(clamp(max(reflDir.y, 0.0), 0.0, 1.0), 0.55));
           float edgeMask = smoothstep(0.0, 0.04, reflUv.x) * smoothstep(1.0, 0.96, reflUv.x)
                          * smoothstep(0.0, 0.04, reflUv.y) * smoothstep(1.0, 0.96, reflUv.y);
-          vec3 reflCol = mix(skyFallback, planarRefl, edgeMask * 0.97);
+          vec3 reflCol = mix(skyFallback, planarRefl, edgeMask * 0.97 * uUsePlanarRefl);
 
           // 5. Schlick Fresnel (steep = crystal seabed + swimming koi; grazing = crisp jade mirror!)
           float ndotv = clamp(dot(normal, viewDir), 0.0, 1.0);
@@ -913,11 +916,17 @@ export class WaterSystem {
    * using exact oblique near-plane clipping (Reflector.js algorithm).
    * Skips rendering when camera is deep inside the bedroom/facing away from the harbor.
    */
+  setReflectionsEnabled(enabled: boolean): void {
+    this.reflectionsEnabled = enabled;
+    this.waterMaterial.uniforms.uUsePlanarRefl.value = enabled ? 1.0 : 0.0;
+  }
+
   renderReflection(
     renderer: THREE.WebGLRenderer,
     scene: THREE.Scene,
     camera: THREE.PerspectiveCamera
   ): void {
+    if (!this.reflectionsEnabled) return;
     // Only render planar reflection when camera is above the water & looking toward the city harbor
     if (camera.position.y <= WATER_SURFACE_Y + 0.05) return;
     const camDir = this.lookAtPos.set(0, 0, -1).applyQuaternion(camera.quaternion);

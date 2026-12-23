@@ -328,6 +328,8 @@ export interface HudSnapshot {
   reviveUsedThisRun: boolean;
   isNewBest: boolean;
   missionToast: string | null;
+  discoveredLandmarks: string[];
+  sessionSeconds: number;
   playerX: number;
   playerZ: number;
   playerYaw: number;
