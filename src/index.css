@@ -1304,3 +1304,231 @@ body,
   border-radius: 999px;
   background: linear-gradient(90deg, var(--teal), var(--gold));
 }
+
+/* ---------------- Compact Responsive Scaling (640x640 Square & 844x390 Mobile Landscape) ---------------- */
+.start-card,
+.start-card.clean-start,
+.modal-card {
+  max-height: calc(100vh - 20px);
+  overflow-y: auto;
+}
+
+@media (max-width: 720px) {
+  .hud-layer {
+    padding: 10px 12px;
+  }
+  .hud-top {
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .hud-zone-card {
+    padding: 7px 10px;
+  }
+  .hud-stats-row {
+    gap: 7px;
+    font-size: 10.5px;
+    flex-wrap: wrap;
+  }
+  .hud-compass {
+    padding: 6px 10px;
+    gap: 8px;
+  }
+  .hud-controls-bar {
+    padding: 4px;
+    gap: 4px;
+  }
+  .hud-controls-bar .icon-btn {
+    padding: 6px 7px;
+  }
+  .hud-btn-label {
+    display: none;
+  }
+  .hud-bottom {
+    gap: 8px;
+  }
+  .telemetry-box {
+    padding: 7px 10px;
+    gap: 10px;
+  }
+  .telemetry-val {
+    font-size: 15px;
+  }
+  .boost-bar-wrap {
+    padding: 6px 10px;
+    gap: 7px;
+  }
+  .boost-track {
+    width: 96px;
+  }
+  .hud-wonders-radar svg {
+    width: 102px;
+    height: 84px;
+  }
+}
+
+@media (max-height: 520px) {
+  .overlay-backdrop {
+    padding: 8px 14px;
+  }
+  .start-card.clean-start {
+    width: min(520px, 94vw);
+    max-height: calc(100vh - 16px);
+    padding: 12px 16px 10px;
+    gap: 8px;
+    border-radius: 18px;
+  }
+  .clean-header .title-heading {
+    font-size: 28px;
+    line-height: 1;
+  }
+  .clean-tagline {
+    font-size: 11px;
+    margin-top: 2px;
+  }
+  .clean-badges {
+    flex-direction: row;
+    align-items: center;
+    padding-top: 0;
+    gap: 6px;
+  }
+  .star-bank-pill {
+    padding: 3px 9px;
+    font-size: 11.5px;
+  }
+  .mission-mini-pill {
+    padding: 3px 8px;
+    font-size: 10.5px;
+  }
+  .mode-tabs {
+    padding: 3px;
+  }
+  .mode-tab {
+    padding: 5px 10px;
+    font-size: 12px;
+  }
+  .stages-list {
+    max-height: 128px;
+    gap: 4px;
+  }
+  .stage-row-btn {
+    padding: 6px 10px;
+    gap: 9px;
+    border-radius: 10px;
+  }
+  .stage-num {
+    width: 22px;
+    height: 22px;
+    font-size: 11px;
+  }
+  .stage-title {
+    font-size: 12px;
+  }
+  .cta-btn {
+    padding: 9px 14px;
+    font-size: 13px;
+    border-radius: 11px;
+  }
+  .secondary-btn,
+  .reward-cta-btn {
+    padding: 8px 12px;
+    font-size: 12.5px;
+    border-radius: 11px;
+  }
+  .clean-footer-hints {
+    padding-top: 6px;
+    font-size: 10.5px;
+    gap: 6px;
+  }
+  .modal-card {
+    max-height: calc(100vh - 16px);
+    padding: 14px 18px;
+    gap: 9px;
+    border-radius: 18px;
+  }
+  .modal-stats {
+    padding: 8px;
+    gap: 8px;
+  }
+  .modal-actions {
+    gap: 7px;
+  }
+  .hangar-card {
+    max-height: calc(100vh - 16px);
+    padding: 12px 16px;
+    gap: 10px;
+    border-radius: 18px;
+  }
+  .hud-layer {
+    padding: 8px 12px;
+  }
+  .hud-zone-card {
+    padding: 6px 10px;
+    min-width: 0;
+  }
+  .hud-zone-kicker {
+    font-size: 9px;
+  }
+  .hud-zone-title {
+    font-size: 16px;
+  }
+  .hud-stats-row {
+    margin-top: 3px;
+    gap: 8px;
+    font-size: 10.5px;
+  }
+  .hud-compass {
+    padding: 5px 10px;
+    gap: 8px;
+  }
+  .compass-arrow-wrap {
+    width: 24px;
+    height: 24px;
+  }
+  .hud-controls-bar {
+    padding: 4px;
+    gap: 4px;
+  }
+  .hud-controls-bar .icon-btn {
+    padding: 5px 7px;
+    font-size: 11px;
+  }
+  .hud-btn-label {
+    display: none;
+  }
+  .telemetry-box {
+    padding: 6px 10px;
+    gap: 12px;
+  }
+  .telemetry-label {
+    font-size: 9px;
+  }
+  .telemetry-val {
+    font-size: 14px;
+  }
+  .boost-bar-wrap {
+    padding: 5px 10px;
+    gap: 8px;
+  }
+  .boost-track {
+    width: 104px;
+  }
+  .hud-wonders-radar svg {
+    width: 96px;
+    height: 76px;
+  }
+  .zone-warp-bar {
+    display: none;
+  }
+  .touch-stick-base {
+    left: 16px;
+    bottom: 62px;
+    width: 104px;
+    height: 104px;
+  }
+  .touch-boost-btn {
+    right: 18px;
+    bottom: 66px;
+    width: 80px;
+    height: 80px;
+  }
+}

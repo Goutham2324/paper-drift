@@ -47,7 +47,7 @@ interface PokiSDK {
   rewardedBreak?: () => Promise<boolean>;
 }
 
-export const GAME_VERSION = '2.3.0';
+export const GAME_VERSION = '2.3.1';
 
 interface PlaygamaBridge {
   gameVersion?: string;
@@ -444,6 +444,7 @@ class PortalSDKBridge {
           }
         };
         try {
+          onPauseAudio(true);
           ad.showInterstitial?.(placement);
         } catch {
           window.clearTimeout(timer);

@@ -3,9 +3,14 @@ import { ZoneId } from './types';
 type SfxKey = 'ring' | 'star' | 'boost' | 'crash' | 'nearmiss';
 
 /**
+ * Populate with filenames once real CC0 .mp3/.ogg assets are added to public/audio/.
+ * Kept empty while using fallback soundscape so zero 404 requests fire at runtime.
+ */
+const BUNDLED_AUDIO_MANIFEST: Partial<Record<SfxKey | 'bgm', string>> = {};
+
+/**
  * Hybrid Audio Engine (Playgama 3.3.2 ready!):
- * - Automatically loads real compressed audio files from ./audio/*.mp3 when present:
- *   bgm_ambient.mp3, sfx_ring.mp3, sfx_star.mp3, sfx_boost.mp3, sfx_crash.mp3, sfx_nearmiss.mp3
+ * - Automatically loads real compressed audio files listed in BUNDLED_AUDIO_MANIFEST from ./audio/.
  * - Safely falls back to the built-in Web Audio soundscape until custom .mp3/.ogg files are added.
  */
 export class AudioEngine {
@@ -113,14 +118,16 @@ export class AudioEngine {
 
   private async tryLoadExternalAudio(): Promise<void> {
     if (!this.ctx) return;
+    const keys = Object.keys(BUNDLED_AUDIO_MANIFEST);
+    if (keys.length === 0) return;
+
     const base = import.meta.env.BASE_URL || './';
-    const files: Array<[SfxKey, string]> = [
-      ['ring', `${base}audio/sfx_ring.mp3`],
-      ['star', `${base}audio/sfx_star.mp3`],
-      ['boost', `${base}audio/sfx_boost.mp3`],
-      ['crash', `${base}audio/sfx_crash.mp3`],
-      ['nearmiss', `${base}audio/sfx_nearmiss.mp3`],
-    ];
+    const sfxKeys: SfxKey[] = ['ring', 'star', 'boost', 'crash', 'nearmiss'];
+    const files: Array<[SfxKey, string]> = [];
+    for (const k of sfxKeys) {
+      const file = BUNDLED_AUDIO_MANIFEST[k];
+      if (file) files.push([k, `${base}audio/${file}`]);
+    }
     await Promise.all(
       files.map(async ([key, url]) => {
         try {
@@ -140,25 +147,28 @@ export class AudioEngine {
     );
 
     // Optional looping ambient music track (muted cleanly via master state)
-    try {
-      const bgmUrl = `${base}audio/bgm_ambient.mp3`;
-      const probe = await fetch(bgmUrl, { method: 'HEAD' });
-      const ct = probe.headers.get('content-type') || '';
-      if (probe.ok && !ct.includes('text/html')) {
-        const audio = new Audio(bgmUrl);
-        audio.loop = true;
-        audio.volume = this.muted ? 0 : 0.34;
-        this.bgmAudio = audio;
-        this.useExternalBgm = true;
-        if (this.padGain && this.ctx) {
-          this.padGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.25);
+    const bgmFile = BUNDLED_AUDIO_MANIFEST.bgm;
+    if (bgmFile) {
+      try {
+        const bgmUrl = `${base}audio/${bgmFile}`;
+        const probe = await fetch(bgmUrl, { method: 'HEAD' });
+        const ct = probe.headers.get('content-type') || '';
+        if (probe.ok && !ct.includes('text/html')) {
+          const audio = new Audio(bgmUrl);
+          audio.loop = true;
+          audio.volume = this.muted ? 0 : 0.34;
+          this.bgmAudio = audio;
+          this.useExternalBgm = true;
+          if (this.padGain && this.ctx) {
+            this.padGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.25);
+          }
+          if (!this.muted) {
+            void audio.play().catch(() => {});
+          }
         }
-        if (!this.muted) {
-          void audio.play().catch(() => {});
-        }
+      } catch {
+        // Optional track not present
       }
-    } catch {
-      // Optional track not present
     }
   }
 
@@ -179,7 +189,14 @@ export class AudioEngine {
   setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.72, this.ctx.currentTime, 0.08);
+      const now = this.ctx.currentTime;
+      this.masterGain.gain.cancelScheduledValues(now);
+      if (muted) {
+        // Immediate mute so interstitial/rewarded ads & platform mute hit RMS 0.000 within 1 frame
+        this.masterGain.gain.setValueAtTime(0, now);
+      } else {
+        this.masterGain.gain.setTargetAtTime(0.72, now, 0.04);
+      }
     }
     if (this.bgmAudio) {
       this.bgmAudio.volume = muted ? 0 : 0.34;

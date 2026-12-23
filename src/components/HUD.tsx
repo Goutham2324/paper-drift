@@ -132,11 +132,11 @@ export const HUD: React.FC<HUDProps> = ({
         <div className="glass-pill hud-controls-bar">
           <button className="icon-btn" onClick={() => onChangeMood(nextMood)} title="Cycle Lighting Mood">
             <MoodIcon size={14} />
-            {moodLabel}
+            <span className="hud-btn-label">{moodLabel}</span>
           </button>
           <button className="icon-btn" onClick={onCycleCamera} title="Cycle Camera (C)">
             <Camera size={14} />
-            {camLabel}
+            <span className="hud-btn-label">{camLabel}</span>
           </button>
           <button
             className={`icon-btn ${touchEnabled ? 'active' : ''}`}
@@ -245,7 +245,7 @@ export const HUD: React.FC<HUDProps> = ({
             const deg = (-hud.playerYaw * 180) / Math.PI;
             return (
               <div
-                className="glass-pill"
+                className="glass-pill hud-wonders-radar"
                 style={{
                   padding: '6px 8px',
                   borderRadius: 14,
