@@ -4,6 +4,7 @@ import {
   Award,
   Gift,
   Home,
+  Infinity as InfinityIcon,
   Play,
   RotateCcw,
   Star,
@@ -19,6 +20,7 @@ interface PauseOverlayProps {
   onRespawn: () => void;
   onRestart: () => void;
   onNextStage: () => void;
+  onStartEndless: () => void;
   onDoubleStars: () => Promise<boolean>;
   onReviveWithAd: () => Promise<boolean>;
   onTitle: () => void;
@@ -31,6 +33,7 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
   onRespawn,
   onRestart,
   onNextStage,
+  onStartEndless,
   onDoubleStars,
   onReviveWithAd,
   onTitle,
@@ -42,10 +45,11 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
 
   const isCrashed = hud.phase === 'crashed';
   const isCompleted = hud.phase === 'completed';
+  const isEndless = hud.mode === 'endless';
 
   // Smooth 6s auto-advance countdown on Stage Complete to chain players effortlessly into the next flight!
   useEffect(() => {
-    if (!isCompleted || !hud.hasNextStage || doubling) {
+    if (!isCompleted || isEndless || !hud.hasNextStage || doubling) {
       setAutoNextSec(null);
       return;
     }
@@ -128,17 +132,31 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
         <div>
           <span className="title-kicker" style={{ justifyContent: 'center' }}>
             {isCrashed
-              ? 'Paper Folded'
+              ? isEndless
+                ? `Endless Drift · Wave ${hud.endlessWave}`
+                : 'Paper Folded'
               : isCompleted
-                ? `Stage ${hud.activeStageNumber} Cleared`
-                : 'Flight Paused'}
+                ? isEndless
+                  ? `Sky Clock Complete · Wave ${hud.endlessWave}`
+                  : `Stage ${hud.activeStageNumber} Cleared`
+                : isEndless
+                  ? `Endless Drift · Wave ${hud.endlessWave}`
+                  : 'Flight Paused'}
           </span>
           <h2 className="serif" style={{ fontSize: 40, fontWeight: 400, marginTop: 4 }}>
-            {isCrashed ? 'Soft Landing' : isCompleted ? hud.activeStageName : hud.zoneName}
+            {isCrashed
+              ? 'Soft Landing'
+              : isCompleted
+                ? isEndless
+                  ? hud.isNewBest
+                    ? 'New High Score!'
+                    : 'Great Flight!'
+                  : hud.activeStageName
+                : hud.zoneName}
           </h2>
           {isCrashed && (
             <p className="title-subtitle" style={{ marginTop: 6 }}>
-              {hud.crashReason}. Unfold cleanly at your last checkpoint!
+              {hud.crashReason}. Unfold with 3 fresh Shield Hearts!
             </p>
           )}
         </div>
@@ -151,7 +169,7 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
           <div className="telemetry-item">
             <span className="telemetry-label">Rings</span>
             <span style={{ fontSize: 18, fontWeight: 600 }}>
-              {hud.ringsCollected}/{hud.totalRings}
+              {isEndless ? hud.ringsCollected : `${hud.ringsCollected}/${hud.totalRings}`}
             </span>
           </div>
           <div className="telemetry-item">
@@ -198,18 +216,22 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
         )}
 
         <div className="modal-actions">
-          {isCrashed && !hud.reviveUsedThisRun && rewardedAllowed && (
+          {(isCrashed || (isCompleted && isEndless)) && !hud.reviveUsedThisRun && rewardedAllowed && (
             <button className="reward-cta-btn" disabled={reviving} onClick={handleRevive}>
               <Gift size={16} />
               {reviving
                 ? 'Loading Reward...'
-                : provider === 'standalone'
-                  ? 'Revive + Full Boost & +5 ★'
-                  : 'Revive + Full Boost · Watch Ad (+5 ★)'}
+                : isEndless
+                  ? provider === 'standalone'
+                    ? 'Continue +25s & 3 ♥ (+5 ★)'
+                    : 'Continue +25s & 3 ♥ · Watch Ad (+5 ★)'
+                  : provider === 'standalone'
+                    ? 'Revive + Full Boost & +5 ★'
+                    : 'Revive + Full Boost · Watch Ad (+5 ★)'}
             </button>
           )}
 
-          {isCompleted && hud.runBonusStars > 0 && !hud.runStarsDoubled && rewardedAllowed && (
+          {isCompleted && !isEndless && hud.runBonusStars > 0 && !hud.runStarsDoubled && rewardedAllowed && (
             <button className="reward-cta-btn" disabled={doubling} onClick={handleDouble}>
               <Gift size={16} />
               {doubling
@@ -221,11 +243,11 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
           )}
 
           {isCrashed ? (
-            <button className="cta-btn" onClick={onRespawn}>
+            <button className="cta-btn" onClick={isEndless ? onRestart : onRespawn}>
               <RotateCcw size={16} />
-              Unfold at Checkpoint (R)
+              {isEndless ? 'Fly Again' : 'Unfold at Checkpoint (R)'}
             </button>
-          ) : isCompleted && hud.hasNextStage ? (
+          ) : isCompleted && !isEndless && hud.hasNextStage ? (
             <button className="cta-btn" onClick={onNextStage}>
               {autoNextSec !== null ? `Next Stage (${autoNextSec}s)` : 'Next Stage'}
               <ArrowRight size={17} />
@@ -242,21 +264,33 @@ export const PauseOverlay: React.FC<PauseOverlayProps> = ({
             </button>
           )}
 
-          <button className="secondary-btn" onClick={onOpenHangar}>
+          {isCompleted && !isEndless && !hud.hasNextStage && (
+            <button className="secondary-btn hangar-ready-btn" onClick={onStartEndless}>
+              <InfinityIcon size={15} />
+              Try Endless Sky Drift
+            </button>
+          )}
+
+          <button
+            className={`secondary-btn ${nextLockedPlane && starsNeeded === 0 ? 'hangar-ready-btn' : ''}`}
+            onClick={onOpenHangar}
+          >
             <Wrench size={15} />
-            Hangar &amp; Upgrades ({hud.progression.starBank} ★)
+            {nextLockedPlane && starsNeeded === 0
+              ? `Unlock ${nextLockedPlane.name}! (${hud.progression.starBank} ★)`
+              : `Hangar & Upgrades (${hud.progression.starBank} ★)`}
           </button>
 
-          {(!isCompleted || hud.hasNextStage) && (
+          {(!isCompleted || (!isEndless && hud.hasNextStage)) && !(isCrashed && isEndless) && (
             <button className="secondary-btn" onClick={onRestart}>
               <RotateCcw size={15} />
-              Replay Stage
+              {isEndless ? 'Restart Endless Run' : 'Replay Stage'}
             </button>
           )}
 
           <button className="secondary-btn" onClick={onTitle}>
             <Home size={15} />
-            Stages &amp; Menu
+            Modes &amp; Menu
           </button>
         </div>
       </div>

@@ -6,6 +6,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 
 import {
+  ActiveBounty,
   CameraMode,
   GameMode,
   GamePhase,
@@ -107,6 +108,60 @@ export class GameEngine {
   private wasInThermal = false;
   private discoveredLandmarks = new Set<string>();
   private sessionSeconds = 0;
+
+  // v2.4.0 Retention Systems: 3 Paper-Shield Hearts, Endless Sky Drift & Rolling Micro-Bounties
+  private readonly maxHearts = 3;
+  private hearts = 3;
+  private shieldFlash = 0;
+  private ringsSinceHeartHeal = 0;
+
+  private endlessTimeLeft = 45;
+  private endlessWave = 1;
+  private endlessRingsCleared = 0;
+  private endlessNextSpawnIndex = 0;
+  private endlessRingIdCounter = 0;
+
+  private bountyIndex = 0;
+  private bountyProgress = 0;
+  private bountyScoreAnchor = 0;
+  private readonly bountyPool: ReadonlyArray<{
+    id: string;
+    kind: 'rings' | 'speed' | 'bridge' | 'nearmiss' | 'stars' | 'wonder' | 'combo' | 'thermal' | 'score';
+    title: string;
+    target: number;
+    rewardStars: number;
+  }> = [
+    { id: 'b_rings3', kind: 'rings', title: 'Clear 3 Golden Rings', target: 3, rewardStars: 3 },
+    { id: 'b_speed', kind: 'speed', title: 'Hit 100 km/h Airspeed', target: 1, rewardStars: 3 },
+    { id: 'b_bridge', kind: 'bridge', title: 'Fly Under Red Bridge', target: 1, rewardStars: 4 },
+    { id: 'b_skim', kind: 'nearmiss', title: 'Pull Off a Close Call', target: 1, rewardStars: 3 },
+    { id: 'b_rings5', kind: 'rings', title: 'Clear 5 Golden Rings', target: 5, rewardStars: 4 },
+    { id: 'b_combo', kind: 'combo', title: 'Reach a 4x Ring Streak', target: 4, rewardStars: 4 },
+    { id: 'b_thermal', kind: 'thermal', title: 'Ride a Thermal Updraft', target: 1, rewardStars: 3 },
+    { id: 'b_wonder', kind: 'wonder', title: 'Find a Skyline Wonder', target: 1, rewardStars: 4 },
+    { id: 'b_stars', kind: 'stars', title: 'Grab 2 Origami Stars', target: 2, rewardStars: 3 },
+    { id: 'b_score', kind: 'score', title: 'Earn +1,200 Flight PTS', target: 1200, rewardStars: 5 },
+  ];
+
+  // Scenic 16-waypoint Jade Harbor + Bridge + 6-Wonder circuit for Endless Sky Drift
+  private readonly endlessCircuit: ReadonlyArray<[number, number, number]> = [
+    [0, 15.5, -190],
+    [0, 7.6, -216],
+    [-6, 17.5, -254],
+    [-22, 24.0, -300],
+    [-12, 30.0, -365],
+    [28, 34.0, -445],
+    [92, 36.0, -520],
+    [160, 38.0, -570],
+    [212, 35.0, -500],
+    [186, 34.0, -410],
+    [115, 32.0, -352],
+    [18, 36.0, -382],
+    [-92, 36.0, -440],
+    [-172, 34.0, -390],
+    [-122, 29.0, -295],
+    [-40, 23.0, -218],
+  ];
 
   private readonly landmarkSpots: ReadonlyArray<{ id: string; name: string; x: number; z: number; radius: number }> = [
     { id: 'TAJ', name: 'Taj Mahal', x: 0, z: -690, radius: 92 },
@@ -338,7 +393,8 @@ export class GameEngine {
     portalSDK.setLoadingProgress(100);
     // Apply initial hardware quality tier before first render
     this.applyQualityTier(this.qualityTier);
-    // Let requestAnimationFrame render frame 1 cleanly (cuts measured Playgama loadingTime!)
+    // Render one fast lightweight direct frame before game_ready so canvas is non-blank immediately
+    this.renderer.render(this.scene, this.camera);
     void portalSDK.loadingFinished();
     this.onAssetsReady?.();
     this.emitHud();
@@ -410,11 +466,27 @@ export class GameEngine {
     this.reviveUsedThisRun = false;
     this.isNewBest = false;
     this.wasInThermal = false;
+    this.hearts = this.maxHearts;
+    this.shieldFlash = 0;
+    this.ringsSinceHeartHeal = 0;
+    this.endlessTimeLeft = 45;
+    this.endlessWave = 1;
+    this.endlessRingsCleared = 0;
+    this.endlessNextSpawnIndex = 0;
+    this.endlessRingIdCounter = 0;
+    this.bountyProgress = 0;
+    this.bountyScoreAnchor = 0;
     this.resetPerfWindow();
     this.applyProgressionTuning();
 
     let launchZone = startZone;
-    if (mode === 'journey') {
+    if (mode === 'endless') {
+      launchZone = 'city';
+      this.world.loadStageRings([]);
+      for (let i = 0; i < 4; i++) {
+        this.spawnNextEndlessRing();
+      }
+    } else if (mode === 'journey') {
       const chosen = stageId ? getStageById(stageId) : this.activeStage;
       this.activeStage = chosen;
       launchZone = chosen.startZone;
@@ -434,19 +506,93 @@ export class GameEngine {
     this.plane.resetTrails();
     this.snapCameraBehindPlane();
     const banner =
-      mode === 'journey'
-        ? `Stage ${this.activeStage.number} · ${this.activeStage.name}`
-        : `${z.name} — ${z.subtitle}`;
+      mode === 'endless'
+        ? 'Endless Sky Drift · Wave 1'
+        : mode === 'journey'
+          ? `Stage ${this.activeStage.number} · ${this.activeStage.name}`
+          : `${z.name} — ${z.subtitle}`;
     this.showZoneBanner(banner);
     this.audio.setZone(launchZone);
     portalSDK.gameplayStart();
     portalSDK.trackEvent('progression_started', {
-      stage_id: mode === 'journey' ? this.activeStage.id : 'freeflight',
+      stage_id: mode === 'journey' ? this.activeStage.id : mode,
       stage_index: mode === 'journey' ? this.activeStage.number : 0,
       mode,
       zone: launchZone,
     });
     this.emitHud();
+  }
+
+  private spawnNextEndlessRing(): void {
+    const len = this.endlessCircuit.length;
+    const idx = this.endlessNextSpawnIndex % len;
+    const nextIdx = (idx + 1) % len;
+    const lap = Math.floor(this.endlessNextSpawnIndex / len);
+    const base = this.endlessCircuit[idx];
+    const next = this.endlessCircuit[nextIdx];
+
+    // Subtle organic wave offset on later laps while keeping bridge underpass dead-center!
+    const isBridge = idx === 1;
+    const offsetX = isBridge ? 0 : Math.sin(this.endlessNextSpawnIndex * 1.3 + lap) * 5.5;
+    const offsetY = isBridge ? 0 : Math.cos(this.endlessNextSpawnIndex * 0.9 + lap) * 2.2;
+    const pos: [number, number, number] = [
+      base[0] + offsetX,
+      Math.max(7.4, base[1] + offsetY),
+      base[2],
+    ];
+    const rotY = Math.atan2(next[0] - pos[0], next[2] - pos[2]);
+    const isGate = this.endlessNextSpawnIndex > 0 && (this.endlessNextSpawnIndex + 1) % 8 === 0;
+
+    this.world.appendRing(
+      {
+        pos,
+        rotY,
+        radius: isGate ? 8.2 : 7.4,
+        zone: 'city',
+        isGate,
+      },
+      this.endlessRingIdCounter++
+    );
+    this.endlessNextSpawnIndex += 1;
+  }
+
+  private advanceBounty(
+    kind: 'rings' | 'speed' | 'bridge' | 'nearmiss' | 'stars' | 'wonder' | 'combo' | 'thermal' | 'score',
+    amount: number,
+    isAbsolute = false
+  ): void {
+    const spec = this.bountyPool[this.bountyIndex % this.bountyPool.length];
+    if (!spec || spec.kind !== kind) return;
+    if (isAbsolute) {
+      this.bountyProgress = Math.max(this.bountyProgress, amount);
+    } else {
+      this.bountyProgress += amount;
+    }
+    if (this.bountyProgress >= spec.target) {
+      this.progression.addStars(spec.rewardStars);
+      this.score += 200;
+      this.audio.playRingChime(6, true);
+      this.spawnSparkBurst(this.physics.position, '#ffd166', 26);
+      this.showMissionToast(`Bounty Complete: ${spec.title} (+${spec.rewardStars} ★)`);
+      portalSDK.trackEvent('bounty_completed', {
+        bounty_id: spec.id,
+        reward_stars: spec.rewardStars,
+      });
+      this.bountyIndex += 1;
+      this.bountyProgress = 0;
+      this.bountyScoreAnchor = this.score;
+    }
+  }
+
+  private getActiveBounty(): ActiveBounty {
+    const spec = this.bountyPool[this.bountyIndex % this.bountyPool.length];
+    return {
+      id: spec.id,
+      title: spec.title,
+      progress: Math.min(spec.target, Math.floor(this.bountyProgress)),
+      target: spec.target,
+      rewardStars: spec.rewardStars,
+    };
   }
 
   async playNextStage(): Promise<void> {
@@ -467,11 +613,15 @@ export class GameEngine {
         this.audio.setMuted(mute || portalSDK.isPortalAudioMuted() || this.userMutedPref);
       }, 'replay_stage');
     }
-    this.startGame(this.mode, this.activeStage.startZone, this.activeStage.id);
+    if (this.mode === 'endless') {
+      this.startGame('endless', 'city');
+    } else {
+      this.startGame(this.mode, this.activeStage.startZone, this.activeStage.id);
+    }
   }
 
   async reviveWithAd(): Promise<boolean> {
-    if (this.reviveUsedThisRun || this.phase !== 'crashed') return false;
+    if (this.reviveUsedThisRun || (this.phase !== 'crashed' && !(this.phase === 'completed' && this.mode === 'endless'))) return false;
     this.audio.init();
     const granted = await portalSDK.requestRewardedBonus((mute) => {
       this.audio.setMuted(mute || portalSDK.isPortalAudioMuted() || this.userMutedPref);
@@ -480,7 +630,11 @@ export class GameEngine {
       this.reviveUsedThisRun = true;
       this.phase = 'playing';
       this.crashReason = '';
-      // Keep ring combo alive + grant 100% boost + +5 Hangar Stars!
+      this.hearts = this.maxHearts;
+      if (this.mode === 'endless') {
+        this.endlessTimeLeft = Math.max(this.endlessTimeLeft, 25);
+      }
+      // Keep ring combo alive + grant full Hearts, 100% boost & +5 Hangar Stars!
       this.physics.reset(this.lastCheckpointPos, this.lastCheckpointYaw);
       this.physics.boostEnergy = 100;
       this.progression.addStars(5);
@@ -490,7 +644,7 @@ export class GameEngine {
       this.audio.playRingChime(5, true);
       portalSDK.gameplayStart();
       portalSDK.trackEvent('revive_completed', {
-        stage_id: this.mode === 'journey' ? this.activeStage.id : 'freeflight',
+        stage_id: this.mode === 'journey' ? this.activeStage.id : this.mode,
       });
       this.emitHud();
     }
@@ -596,6 +750,10 @@ export class GameEngine {
     this.phase = 'playing';
     this.crashReason = '';
     this.combo = 0;
+    this.hearts = this.maxHearts;
+    if (this.mode === 'endless' && this.endlessTimeLeft < 18) {
+      this.endlessTimeLeft = 18;
+    }
     this.physics.reset(this.lastCheckpointPos, this.lastCheckpointYaw);
     this.physics.applyToObject(this.plane.group);
     this.plane.resetTrails();
@@ -976,6 +1134,31 @@ export class GameEngine {
       if (this.comboTimer <= 0) this.combo = 0;
     }
 
+    // Endless Sky Drift countdown clock
+    if (this.mode === 'endless') {
+      this.endlessTimeLeft = Math.max(0, this.endlessTimeLeft - dt);
+      if (this.endlessTimeLeft <= 0) {
+        const res = this.progression.recordEndlessRun(this.score, this.endlessRingsCleared);
+        this.isNewBest = res.isNewBest;
+        this.runBonusStars = Math.max(3, Math.floor(this.endlessRingsCleared / 2));
+        this.progression.addStars(this.runBonusStars);
+        this.phase = 'completed';
+        portalSDK.happytime();
+        portalSDK.gameplayStop();
+        portalSDK.trackEvent('progression_completed', {
+          stage_id: 'endless',
+          stage_index: 0,
+          medal: this.endlessWave >= 3 ? 'gold' : this.endlessWave >= 2 ? 'silver' : 'bronze',
+          duration_s: Math.round(this.elapsedSeconds),
+          score: this.score,
+          rings_cleared: this.endlessRingsCleared,
+          wave: this.endlessWave,
+        });
+        this.emitHud();
+        return;
+      }
+    }
+
     const input = this.readInput();
     const events = this.physics.step(
       dt,
@@ -989,6 +1172,11 @@ export class GameEngine {
       this.audio.playBoostWhoosh();
     }
 
+    // Airspeed bounty check (100 km/h ≈ 27.8 m/s)
+    if (this.physics.speed * 3.6 >= 100) {
+      this.advanceBounty('speed', 1, true);
+    }
+
     if (events.nearMiss) {
       this.nearMissCount += 1;
       this.nearMissFlash = performance.now();
@@ -996,11 +1184,13 @@ export class GameEngine {
       this.audio.playNearMiss();
       this.spawnSparkBurst(this.physics.position, '#8ef5e4', 18);
       this.triggerMission('daredevil_skim', 1, 'add');
+      this.advanceBounty('nearmiss', 1);
     }
 
-    // Track entering a thermal updraft for the Thermal Rider mission
+    // Track entering a thermal updraft for the Thermal Rider mission & bounties
     if (events.inThermal && !this.wasInThermal) {
       this.triggerMission('thermal_rider', 1, 'add');
+      this.advanceBounty('thermal', 1);
     }
     this.wasInThermal = events.inThermal;
 
@@ -1012,27 +1202,48 @@ export class GameEngine {
       this.physics.position.y < 10.6
     ) {
       this.triggerMission('bridge_underpass', 1, 'max');
+      this.advanceBounty('bridge', 1, true);
     }
 
     if (events.crashed) {
-      this.phase = 'crashed';
-      this.crashReason = events.crashReason;
-      this.audio.playPaperCrumple();
-      this.spawnSparkBurst(this.physics.position, '#fff1d6', 24);
-      portalSDK.gameplayStop();
-      portalSDK.trackEvent('progression_failed', {
-        stage_id: this.mode === 'journey' ? this.activeStage.id : 'freeflight',
-        stage_index: this.mode === 'journey' ? this.activeStage.number : 0,
-        zone: this.currentZone,
-        rings_collected: this.world.rings.filter((r) => r.collected).length,
-      });
-      this.emitHud();
-      return;
+      // 3 Paper-Shield Hearts: first two bumps bounce safely back into the sky instead of killing the run!
+      if (this.hearts > 1) {
+        this.hearts -= 1;
+        this.shieldFlash = performance.now();
+        this.physics.triggerShieldBounce(events.hitSurface);
+        this.audio.playNearMiss();
+        this.spawnSparkBurst(this.physics.position, '#6ee7d8', 24);
+        this.showMissionToast(`Paper Shield Bounce! (${this.hearts} ♥ left)`);
+        this.emitHud();
+      } else {
+        this.hearts = 0;
+        if (this.mode === 'endless') {
+          const res = this.progression.recordEndlessRun(this.score, this.endlessRingsCleared);
+          this.isNewBest = res.isNewBest;
+        }
+        this.phase = 'crashed';
+        this.crashReason = events.crashReason;
+        this.audio.playPaperCrumple();
+        this.spawnSparkBurst(this.physics.position, '#fff1d6', 24);
+        portalSDK.gameplayStop();
+        portalSDK.trackEvent('progression_failed', {
+          stage_id: this.mode === 'journey' ? this.activeStage.id : this.mode,
+          stage_index: this.mode === 'journey' ? this.activeStage.number : 0,
+          zone: this.currentZone,
+          rings_collected:
+            this.mode === 'endless'
+              ? this.endlessRingsCleared
+              : this.world.rings.filter((r) => r.collected).length,
+        });
+        this.emitHud();
+        return;
+      }
     }
 
-    // Update plane transform & dynamic wingtip trails
+    // Update plane transform & dynamic wingtip trails (gentle shimmer during shield grace!)
     this.physics.applyToObject(this.plane.group);
-    this.plane.group.visible = this.cameraMode !== 'nose';
+    const blinkHide = this.physics.isInGrace() && this.hearts < this.maxHearts && Math.floor(this.clockTime * 16) % 2 === 0;
+    this.plane.group.visible = this.cameraMode !== 'nose' && !blinkHide;
     this.plane.updateVisuals(
       dt,
       this.clockTime,
@@ -1063,11 +1274,13 @@ export class GameEngine {
           this.score += 250;
           this.progression.addStars(3);
           this.physics.boostEnergy = Math.min(100, this.physics.boostEnergy + 45);
+          if (this.hearts < this.maxHearts) this.hearts += 1;
           this.audio.playRingChime(7, true);
           this.spawnSparkBurst(this.physics.position, '#ffd166', 30);
           this.showMissionToast(
             `Found ${lm.name}! (+3 ★ · ${this.discoveredLandmarks.size}/${this.landmarkSpots.length} Wonders)`
           );
+          this.advanceBounty('wonder', 1);
           portalSDK.trackEvent('landmark_discovered', {
             landmark_id: lm.id,
             count: this.discoveredLandmarks.size,
@@ -1077,23 +1290,62 @@ export class GameEngine {
     }
 
     // Check Golden Flight Ring collection (generous +1.2m forgiving pickup!)
-    for (const ring of this.world.rings) {
+    const ringsSnapshot = [...this.world.rings];
+    for (const ring of ringsSnapshot) {
       if (ring.collected) continue;
       if (this.physics.position.distanceTo(ring.position) < ring.radius + 1.2) {
         ring.collected = true;
         ring.mesh.visible = false;
         this.combo += 1;
-        this.comboTimer = 8.5;
-        this.score += (ring.isGate ? 250 : 120) + this.combo * 25;
+        this.comboTimer = 9.5;
+        const mult = Math.min(5, 1 + Math.floor((this.combo - 1) / 2));
+        this.score += (ring.isGate ? 250 : 120) * mult;
         this.physics.boostEnergy = Math.min(100, this.physics.boostEnergy + 35);
         this.lastCheckpointPos = [ring.checkpointPos.x, ring.checkpointPos.y, ring.checkpointPos.z];
         this.lastCheckpointYaw = ring.checkpointYaw;
         this.audio.playRingChime(this.combo, !!ring.isGate);
         this.spawnSparkBurst(ring.position, ring.isGate ? '#ff9f43' : '#ffd166', 32);
         this.triggerMission('ring_streak', this.combo, 'max');
+        this.advanceBounty('rings', 1);
+        this.advanceBounty('combo', this.combo, true);
+        this.advanceBounty('score', this.score - this.bountyScoreAnchor, true);
+
+        // Reward smooth flying: every 3 rings restores +1 Shield Heart!
+        this.ringsSinceHeartHeal += 1;
+        if (this.ringsSinceHeartHeal >= 3) {
+          this.ringsSinceHeartHeal = 0;
+          if (this.hearts < this.maxHearts) {
+            this.hearts += 1;
+            this.showMissionToast('Shield Restored! (+1 ♥)');
+          }
+        }
+
         if (ring.isGate) {
           this.progression.addStars(2);
           portalSDK.happytime();
+        }
+
+        // Endless Sky Drift infinite ring spawning, Sky Clock refill & Wave progression!
+        if (this.mode === 'endless') {
+          this.endlessRingsCleared += 1;
+          this.endlessTimeLeft = Math.min(65, this.endlessTimeLeft + (ring.isGate ? 10 : 7));
+          this.world.removeRing(ring);
+          this.spawnNextEndlessRing();
+
+          if (this.endlessRingsCleared % 8 === 0) {
+            this.endlessWave += 1;
+            this.hearts = this.maxHearts;
+            this.progression.addStars(5);
+            const moods: LightingMood[] = ['golden', 'twilight', 'morning'];
+            const nextMood = moods[(this.endlessWave - 1) % moods.length];
+            this.setMood(nextMood);
+            this.showZoneBanner(`Wave ${this.endlessWave} · Full Hearts & +5 ★!`);
+            portalSDK.happytime();
+          } else if (this.endlessRingsCleared % 4 === 0) {
+            this.progression.addStars(3);
+            this.showMissionToast(`Ring Streak (${this.endlessRingsCleared}) · +3 ★!`);
+          }
+          continue;
         }
 
         // Check stage completion -> award Medal, unlock next stage & permanent Star Bank bonus!
@@ -1138,6 +1390,7 @@ export class GameEngine {
         this.audio.playStarSparkle();
         this.spawnSparkBurst(star.position, '#ffe066', 24);
         this.triggerMission('star_collector', 1, 'add');
+        this.advanceBounty('stars', 1);
       }
     }
 
@@ -1369,7 +1622,12 @@ export class GameEngine {
       nearMissCount: this.nearMissCount,
       score: this.score,
       combo: this.combo,
-      ringsCollected: this.world ? this.world.rings.filter((r) => r.collected).length : 0,
+      ringsCollected:
+        this.mode === 'endless'
+          ? this.endlessRingsCleared
+          : this.world
+            ? this.world.rings.filter((r) => r.collected).length
+            : 0,
       totalRings: this.world ? this.world.rings.length : 16,
       starsCollected: this.world ? this.world.stars.filter((s) => s.collected).length : 0,
       totalStars: this.world ? this.world.stars.length : 22,
@@ -1394,6 +1652,13 @@ export class GameEngine {
       missionToast: this.missionToast,
       discoveredLandmarks: Array.from(this.discoveredLandmarks),
       sessionSeconds: Math.floor(this.sessionSeconds),
+      hearts: this.hearts,
+      maxHearts: this.maxHearts,
+      shieldFlash: this.shieldFlash,
+      endlessTimeLeft: Math.ceil(this.endlessTimeLeft),
+      endlessWave: this.endlessWave,
+      endlessRingsCleared: this.endlessRingsCleared,
+      activeBounty: this.getActiveBounty(),
       playerX: this.physics.position.x,
       playerZ: this.physics.position.z,
       playerYaw: this.physics.yaw,

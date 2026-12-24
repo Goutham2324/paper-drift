@@ -6,7 +6,15 @@ export type LightingMood = 'morning' | 'golden' | 'twilight';
 
 export type CameraMode = 'chase' | 'cinematic' | 'nose';
 
-export type GameMode = 'journey' | 'freeflight';
+export type GameMode = 'endless' | 'journey' | 'freeflight';
+
+export interface ActiveBounty {
+  id: string;
+  title: string;
+  progress: number;
+  target: number;
+  rewardStars: number;
+}
 
 export type GamePhase = 'title' | 'playing' | 'paused' | 'crashed' | 'completed';
 
@@ -188,6 +196,8 @@ export interface ProgressionState {
   selectedTrail: TrailId;
   upgrades: Record<UpgradeKey, number>; // 0..3 (displayed as Lv 1..4)
   bestScore: number;
+  bestEndlessScore: number;
+  bestEndlessRings: number;
   bestTimeSeconds: number | null;
   bestMedal: MedalRank;
   completedRuns: number;
@@ -330,6 +340,13 @@ export interface HudSnapshot {
   missionToast: string | null;
   discoveredLandmarks: string[];
   sessionSeconds: number;
+  hearts: number;
+  maxHearts: number;
+  shieldFlash: number;
+  endlessTimeLeft: number;
+  endlessWave: number;
+  endlessRingsCleared: number;
+  activeBounty: ActiveBounty | null;
   playerX: number;
   playerZ: number;
   playerYaw: number;

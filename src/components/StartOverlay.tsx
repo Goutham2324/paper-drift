@@ -1,12 +1,15 @@
 import React, { useState } from 'react';
 import {
   Award,
+  Heart,
+  Infinity as InfinityIcon,
   Lock,
   Play,
   Star,
   Sun,
   Sunset,
   Moon,
+  Timer,
   Wrench,
   Target,
 } from 'lucide-react';
@@ -41,13 +44,16 @@ export const StartOverlay: React.FC<StartOverlayProps> = ({
   onStart,
   onOpenHangar,
 }) => {
-  const [mode, setMode] = useState<GameMode>('journey');
-  // Default new players straight into Harbor Bridge Slalom (showcases Jade Harbor immediately!)
+  // Default players into Endless Sky Drift over the Golden Jade Harbor for instant 5+ min replay flow!
+  const [mode, setMode] = useState<GameMode>('endless');
   const [selectedStageId, setSelectedStageId] = useState<string>('stage_3_skyline');
   const [freeZone, setFreeZone] = useState<ZoneId>('city');
 
   const activePlane =
     PLANE_CATALOG.find((p) => p.id === progression.selectedPlane) ?? PLANE_CATALOG[0];
+  const canUnlockPlane = PLANE_CATALOG.some(
+    (p) => !progression.unlockedPlanes.includes(p.id) && progression.starBank >= p.cost
+  );
   const selectedStage = STAGES.find((s) => s.id === selectedStageId) ?? STAGES[0];
   const missionsDone = progression.completedMissions.length;
 
@@ -85,7 +91,14 @@ export const StartOverlay: React.FC<StartOverlayProps> = ({
         </div>
 
         {/* Sleek Mode Pill Tabs */}
-        <div className="mode-tabs">
+        <div className="mode-tabs three-col">
+          <button
+            className={`mode-tab ${mode === 'endless' ? 'active' : ''}`}
+            onClick={() => setMode('endless')}
+          >
+            <InfinityIcon size={13} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 4 }} />
+            Endless Drift
+          </button>
           <button
             className={`mode-tab ${mode === 'journey' ? 'active' : ''}`}
             onClick={() => setMode('journey')}
@@ -100,8 +113,57 @@ export const StartOverlay: React.FC<StartOverlayProps> = ({
           </button>
         </div>
 
-        {/* Stage Picker OR Free Flight Controls */}
-        {mode === 'journey' ? (
+        {/* Endless Sky Drift, Stage Picker, OR Free Flight Controls */}
+        {mode === 'endless' ? (
+          <div className="endless-panel">
+            <div className="endless-perks mono">
+              <span className="endless-perk-chip">
+                <Timer size={12} /> 45s Clock (+7s/ring)
+              </span>
+              <span className="endless-perk-chip">
+                <Heart size={12} fill="currentColor" /> 3 Shield Hearts
+              </span>
+              <span className="endless-perk-chip gold">
+                <Star size={12} fill="currentColor" /> +3 ★ / 4 Rings
+              </span>
+            </div>
+
+            {progression.bestEndlessScore > 0 && (
+              <div className="endless-best-row mono">
+                <span>
+                  Best Score: <strong>{progression.bestEndlessScore}</strong>
+                </span>
+                <span>
+                  Best Rings: <strong>{progression.bestEndlessRings}</strong>
+                </span>
+              </div>
+            )}
+
+            <div className="option-group">
+              <span className="option-label">Sky</span>
+              <div className="pill-row">
+                <button
+                  className={`mini-pill-btn ${mood === 'morning' ? 'selected' : ''}`}
+                  onClick={() => onChangeMood('morning')}
+                >
+                  <Sun size={13} /> Morning
+                </button>
+                <button
+                  className={`mini-pill-btn ${mood === 'golden' ? 'selected' : ''}`}
+                  onClick={() => onChangeMood('golden')}
+                >
+                  <Sunset size={13} /> Golden
+                </button>
+                <button
+                  className={`mini-pill-btn ${mood === 'twilight' ? 'selected' : ''}`}
+                  onClick={() => onChangeMood('twilight')}
+                >
+                  <Moon size={13} /> Twilight
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : mode === 'journey' ? (
           <div className="stages-list">
             {STAGES.map((stage) => {
               const unlocked = stage.number <= progression.unlockedStages;
@@ -195,21 +257,31 @@ export const StartOverlay: React.FC<StartOverlayProps> = ({
             onClick={() =>
               onStart(
                 mode,
-                mode === 'journey' ? selectedStage.startZone : freeZone,
+                mode === 'endless'
+                  ? 'city'
+                  : mode === 'journey'
+                    ? selectedStage.startZone
+                    : freeZone,
                 mode === 'journey' ? selectedStage.id : undefined
               )
             }
           >
             <Play size={16} fill="currentColor" />
             {ready
-              ? mode === 'journey'
-                ? `Play Stage ${selectedStage.number}`
-                : 'Take Flight'
+              ? mode === 'endless'
+                ? 'Start Endless Drift'
+                : mode === 'journey'
+                  ? `Play Stage ${selectedStage.number}`
+                  : 'Take Flight'
               : `Loading ${loadProgress}%...`}
           </button>
-          <button className="secondary-btn" disabled={!ready} onClick={onOpenHangar}>
+          <button
+            className={`secondary-btn ${canUnlockPlane ? 'hangar-ready-btn' : ''}`}
+            disabled={!ready}
+            onClick={onOpenHangar}
+          >
             <Wrench size={15} />
-            Hangar
+            {canUnlockPlane ? 'Hangar ★' : 'Hangar'}
           </button>
         </div>
 

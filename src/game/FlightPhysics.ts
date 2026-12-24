@@ -10,6 +10,7 @@ export interface FlightInput {
 export interface FlightStepEvents {
   crashed: boolean;
   crashReason: string;
+  hitSurface: boolean;
   nearMiss: boolean;
   inThermal: boolean;
   inWindTunnel: boolean;
@@ -81,6 +82,34 @@ export class FlightPhysics {
     this.velocity.copy(this.forward).multiplyScalar(this.speed);
   }
 
+  isInGrace(): boolean {
+    return this.graceTimer > 0;
+  }
+
+  /**
+   * Forgiving Paper-Shield rebound when absorbing a hit with remaining Hearts:
+   * smoothly lifts & cushions the plane back into safe air with 1.85s shimmer grace.
+   */
+  triggerShieldBounce(isSurface: boolean): void {
+    this.graceTimer = 1.85;
+    this.nearMissCooldown = 1.2;
+    this.roll *= 0.35;
+    if (isSurface) {
+      this.position.y = Math.max(this.position.y + 4.2, 8.0);
+      this.pitch = Math.max(this.pitch, 0.22);
+    } else {
+      this.computeForward();
+      // Gently pull back & upward away from the obstacle
+      this.position.addScaledVector(this.forward, -3.2);
+      this.position.y = Math.max(this.position.y + 2.6, 7.5);
+      this.pitch = THREE.MathUtils.clamp(Math.max(this.pitch, 0.14), -0.1, 0.35);
+    }
+    this.speed = Math.max(17.5, this.speed * 0.9);
+    this.boostEnergy = Math.min(100, this.boostEnergy + 30);
+    this.computeForward();
+    this.velocity.copy(this.forward).multiplyScalar(this.speed);
+  }
+
   private computeForward(): void {
     const cp = Math.cos(this.pitch);
     this.forward.set(
@@ -111,6 +140,7 @@ export class FlightPhysics {
     const events: FlightStepEvents = {
       crashed: false,
       crashReason: '',
+      hitSurface: false,
       nearMiss: false,
       inThermal: false,
       inWindTunnel: false,
@@ -246,6 +276,7 @@ export class FlightPhysics {
         this.pitch = Math.max(this.pitch, 0.14);
       } else {
         events.crashed = true;
+        events.hitSurface = true;
         events.crashReason = this.position.z < -156 ? 'Skimmed the harbor surface' : 'Touched down on the floor';
         return events;
       }

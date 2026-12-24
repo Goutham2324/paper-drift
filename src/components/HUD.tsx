@@ -3,12 +3,16 @@ import {
   Camera,
   Compass,
   Gamepad2,
+  Heart,
   MousePointer2,
   Pause,
   RotateCcw,
+  Shield,
   Sun,
   Sunset,
   Moon,
+  Target,
+  Timer,
   Volume2,
   VolumeX,
   Wind,
@@ -43,6 +47,8 @@ export const HUD: React.FC<HUDProps> = ({
   onTeleportZone,
 }) => {
   const showNearMiss = hud.nearMissFlash > 0 && performance.now() - hud.nearMissFlash < 1150;
+  const showShieldBounce = hud.shieldFlash > 0 && performance.now() - hud.shieldFlash < 1150;
+  const endlessLowTime = hud.mode === 'endless' && hud.endlessTimeLeft <= 10;
 
   const nextMood: LightingMood =
     hud.mood === 'morning' ? 'golden' : hud.mood === 'golden' ? 'twilight' : 'morning';
@@ -58,18 +64,38 @@ export const HUD: React.FC<HUDProps> = ({
       {/* Top Bar */}
       <div className="hud-top">
         <div className="glass-pill hud-zone-card">
-          <span className="hud-zone-kicker">
-            {hud.mode === 'journey'
-              ? `Stage ${hud.activeStageNumber} · ${hud.zoneSubtitle}`
-              : hud.zoneSubtitle}
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <span className="hud-zone-kicker">
+              {hud.mode === 'endless'
+                ? `Endless Drift · Wave ${hud.endlessWave}`
+                : hud.mode === 'journey'
+                  ? `Stage ${hud.activeStageNumber} · ${hud.zoneSubtitle}`
+                  : hud.zoneSubtitle}
+            </span>
+            <span className="hud-hearts" title="Paper Shield Hearts (Restore +1 every 3 rings)">
+              {Array.from({ length: hud.maxHearts }).map((_, idx) => (
+                <Heart
+                  key={idx}
+                  size={12}
+                  fill={idx < hud.hearts ? '#f07154' : 'transparent'}
+                  color={idx < hud.hearts ? '#f07154' : 'rgba(255,244,224,0.32)'}
+                />
+              ))}
+            </span>
+          </div>
           <span className="serif hud-zone-title">{hud.zoneName}</span>
           <div className="hud-stats-row mono">
+            {hud.mode === 'endless' && (
+              <span className={endlessLowTime ? 'hud-clock-low' : ''} style={{ color: endlessLowTime ? '#ff6b57' : 'var(--teal)' }}>
+                <Timer size={11} style={{ display: 'inline', marginRight: 2, verticalAlign: '-1px' }} />
+                <strong>{hud.endlessTimeLeft}s</strong>
+              </span>
+            )}
             <span>
-              RINGS <strong>{hud.ringsCollected}/{hud.totalRings}</strong>
-            </span>
-            <span>
-              STARS <strong>{hud.starsCollected}/{hud.totalStars}</strong>
+              RINGS{' '}
+              <strong>
+                {hud.mode === 'endless' ? hud.ringsCollected : `${hud.ringsCollected}/${hud.totalRings}`}
+              </strong>
             </span>
             <span style={{ color: 'var(--gold)' }}>
               <Star size={11} fill="currentColor" style={{ display: 'inline', marginRight: 2 }} />
@@ -87,46 +113,63 @@ export const HUD: React.FC<HUDProps> = ({
           </div>
         </div>
 
-        {/* Next Ring Compass */}
-        {hud.nextRingAngle !== null && hud.nextRingDist !== null && (
-          <div className="glass-pill hud-compass">
-            <div className="compass-arrow-wrap">
-              <Compass
-                size={18}
-                className="compass-arrow"
-                style={{
-                  transform: `rotate(${(-hud.nextRingAngle * 180) / Math.PI}deg)`,
-                }}
-              />
+        {/* Center Stack: Next Ring Compass + Rolling Micro-Bounty */}
+        <div className="hud-center-stack">
+          {hud.nextRingAngle !== null && hud.nextRingDist !== null && (
+            <div className="glass-pill hud-compass">
+              <div className="compass-arrow-wrap">
+                <Compass
+                  size={18}
+                  className="compass-arrow"
+                  style={{
+                    transform: `rotate(${(-hud.nextRingAngle * 180) / Math.PI}deg)`,
+                  }}
+                />
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                <span className="telemetry-label">Next Ring</span>
+                <span className="mono" style={{ fontSize: 14, fontWeight: 600 }}>
+                  {hud.nextRingDist}m{' '}
+                  {hud.nextRingPitch !== null && Math.abs(hud.nextRingPitch) > 0.14 && (
+                    <span style={{ color: 'var(--gold)', marginLeft: 4 }}>
+                      {hud.nextRingPitch > 0 ? '▲' : '▼'}
+                    </span>
+                  )}
+                </span>
+              </div>
+              {hud.combo > 1 && (
+                <span
+                  className="mono"
+                  style={{
+                    padding: '2px 8px',
+                    borderRadius: 999,
+                    background: 'rgba(255, 209, 102, 0.2)',
+                    color: 'var(--gold)',
+                    fontSize: 12,
+                    fontWeight: 700,
+                  }}
+                >
+                  {hud.combo}x
+                </span>
+              )}
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-              <span className="telemetry-label">Next Ring</span>
-              <span className="mono" style={{ fontSize: 14, fontWeight: 600 }}>
-                {hud.nextRingDist}m{' '}
-                {hud.nextRingPitch !== null && Math.abs(hud.nextRingPitch) > 0.14 && (
-                  <span style={{ color: 'var(--gold)', marginLeft: 4 }}>
-                    {hud.nextRingPitch > 0 ? '▲' : '▼'}
-                  </span>
-                )}
+          )}
+
+          {hud.activeBounty && (
+            <div className="glass-pill hud-bounty-pill mono">
+              <Target size={11} style={{ color: 'var(--teal)', flexShrink: 0 }} />
+              <span className="hud-bounty-text">{hud.activeBounty.title}</span>
+              {hud.activeBounty.target > 1 && (
+                <span style={{ color: 'var(--muted)' }}>
+                  {hud.activeBounty.progress}/{hud.activeBounty.target}
+                </span>
+              )}
+              <span style={{ color: 'var(--gold)', fontWeight: 700 }}>
+                +{hud.activeBounty.rewardStars}★
               </span>
             </div>
-            {hud.combo > 1 && (
-              <span
-                className="mono"
-                style={{
-                  padding: '2px 8px',
-                  borderRadius: 999,
-                  background: 'rgba(255, 209, 102, 0.2)',
-                  color: 'var(--gold)',
-                  fontSize: 12,
-                  fontWeight: 700,
-                }}
-              >
-                {hud.combo}x
-              </span>
-            )}
-          </div>
-        )}
+          )}
+        </div>
 
         {/* Quick Controls */}
         <div className="glass-pill hud-controls-bar">
@@ -181,13 +224,18 @@ export const HUD: React.FC<HUDProps> = ({
         </div>
       )}
 
-      {/* Near Miss Shimmer Toast */}
-      {showNearMiss && (
+      {/* Shield Bounce or Near Miss Shimmer Toast */}
+      {showShieldBounce ? (
+        <div key={hud.shieldFlash} className="near-miss-toast">
+          <Shield size={12} style={{ display: 'inline', marginRight: 6 }} />
+          Shield Bounce · {hud.hearts} ♥ Left
+        </div>
+      ) : showNearMiss ? (
         <div key={hud.nearMissFlash} className="near-miss-toast">
           <Sparkles size={12} style={{ display: 'inline', marginRight: 6 }} />
           Close Call +75
         </div>
-      )}
+      ) : null}
 
       {/* Bottom Flight Telemetry */}
       <div className="hud-bottom">

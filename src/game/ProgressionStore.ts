@@ -34,6 +34,8 @@ const DEFAULT_STATE: ProgressionState = {
   selectedTrail: 'ivory',
   upgrades: { lift: 0, draft: 0, speed: 0 },
   bestScore: 0,
+  bestEndlessScore: 0,
+  bestEndlessRings: 0,
   bestTimeSeconds: null,
   bestMedal: 'none',
   completedRuns: 0,
@@ -116,6 +118,8 @@ export class ProgressionStore {
         speed: parsed.upgrades?.speed ?? 0,
       },
       bestScore: typeof parsed.bestScore === 'number' ? parsed.bestScore : 0,
+      bestEndlessScore: typeof parsed.bestEndlessScore === 'number' ? parsed.bestEndlessScore : 0,
+      bestEndlessRings: typeof parsed.bestEndlessRings === 'number' ? parsed.bestEndlessRings : 0,
       bestTimeSeconds: typeof parsed.bestTimeSeconds === 'number' ? parsed.bestTimeSeconds : null,
       bestMedal: parsed.bestMedal ?? 'none',
       completedRuns: typeof parsed.completedRuns === 'number' ? parsed.completedRuns : 0,
@@ -192,6 +196,16 @@ export class ProgressionStore {
   addStars(amount: number): void {
     this.state.starBank += Math.max(0, Math.round(amount));
     this.save();
+  }
+
+  recordEndlessRun(score: number, ringsCleared: number): { isNewBest: boolean } {
+    const isNewBest = score > this.state.bestEndlessScore;
+    if (score > this.state.bestEndlessScore) this.state.bestEndlessScore = score;
+    if (score > this.state.bestScore) this.state.bestScore = score;
+    if (ringsCleared > this.state.bestEndlessRings) this.state.bestEndlessRings = ringsCleared;
+    this.state.completedRuns += 1;
+    this.save();
+    return { isNewBest };
   }
 
   /**

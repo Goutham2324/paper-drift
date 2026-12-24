@@ -142,59 +142,78 @@ export class WorldBuilder {
     this.rings.length = 0;
 
     specs.forEach((s, idx) => {
-      const r = s.radius ?? 4.6;
-      const ringGroup = new THREE.Group();
-      ringGroup.position.set(s.pos[0], s.pos[1], s.pos[2]);
-      ringGroup.rotation.y = s.rotY ?? 0;
-
-      const color = s.isGate ? '#ff9f43' : '#ffd166';
-      const torusMat = new THREE.MeshStandardMaterial({
-        color,
-        emissive: color,
-        emissiveIntensity: s.isGate ? 1.05 : 0.72,
-        roughness: 0.28,
-        metalness: 0.65,
-      });
-
-      const outerTorus = new THREE.Mesh(
-        new THREE.TorusGeometry(r, s.isGate ? 0.32 : 0.21, 12, 42),
-        torusMat
-      );
-      ringGroup.add(outerTorus);
-
-      const innerMat = new THREE.MeshBasicMaterial({
-        color,
-        transparent: true,
-        opacity: 0.045,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      });
-      const innerDisc = new THREE.Mesh(new THREE.CircleGeometry(r - 0.25, 32), innerMat);
-      ringGroup.add(innerDisc);
-
-      for (let k = 0; k < 4; k++) {
-        const ang = (k / 4) * Math.PI * 2;
-        const pip = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), torusMat);
-        pip.position.set(Math.cos(ang) * (r + 0.65), Math.sin(ang) * (r + 0.65), 0);
-        ringGroup.add(pip);
-      }
-
-      this.ringsGroup.add(ringGroup);
-
-      const cp = new THREE.Vector3(s.pos[0], s.pos[1] + 1.0, s.pos[2] + 9);
-      this.rings.push({
-        id: idx,
-        position: new THREE.Vector3(s.pos[0], s.pos[1], s.pos[2]),
-        rotationY: s.rotY ?? 0,
-        radius: r + 1.35,
-        zone: s.zone,
-        collected: false,
-        isGate: s.isGate,
-        mesh: ringGroup,
-        checkpointPos: cp,
-        checkpointYaw: s.rotY ?? 0,
-      });
+      this.appendRing(s, idx);
     });
+  }
+
+  appendRing(s: StageRingDef, id: number): RingTarget {
+    const r = s.radius ?? 4.6;
+    const ringGroup = new THREE.Group();
+    ringGroup.position.set(s.pos[0], s.pos[1], s.pos[2]);
+    ringGroup.rotation.y = s.rotY ?? 0;
+
+    const color = s.isGate ? '#ff9f43' : '#ffd166';
+    const torusMat = new THREE.MeshStandardMaterial({
+      color,
+      emissive: color,
+      emissiveIntensity: s.isGate ? 1.05 : 0.72,
+      roughness: 0.28,
+      metalness: 0.65,
+    });
+
+    const outerTorus = new THREE.Mesh(
+      new THREE.TorusGeometry(r, s.isGate ? 0.32 : 0.21, 12, 42),
+      torusMat
+    );
+    ringGroup.add(outerTorus);
+
+    const innerMat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.045,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const innerDisc = new THREE.Mesh(new THREE.CircleGeometry(r - 0.25, 32), innerMat);
+    ringGroup.add(innerDisc);
+
+    for (let k = 0; k < 4; k++) {
+      const ang = (k / 4) * Math.PI * 2;
+      const pip = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), torusMat);
+      pip.position.set(Math.cos(ang) * (r + 0.65), Math.sin(ang) * (r + 0.65), 0);
+      ringGroup.add(pip);
+    }
+
+    this.ringsGroup.add(ringGroup);
+
+    const cp = new THREE.Vector3(s.pos[0], Math.max(s.pos[1] + 1.0, 9), s.pos[2] + 9);
+    const ring: RingTarget = {
+      id,
+      position: new THREE.Vector3(s.pos[0], s.pos[1], s.pos[2]),
+      rotationY: s.rotY ?? 0,
+      radius: r + 1.35,
+      zone: s.zone,
+      collected: false,
+      isGate: s.isGate,
+      mesh: ringGroup,
+      checkpointPos: cp,
+      checkpointYaw: s.rotY ?? 0,
+    };
+    this.rings.push(ring);
+    return ring;
+  }
+
+  removeRing(ring: RingTarget): void {
+    const idx = this.rings.indexOf(ring);
+    if (idx !== -1) this.rings.splice(idx, 1);
+    ring.mesh.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.geometry.dispose();
+        if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+        else obj.material.dispose();
+      }
+    });
+    this.ringsGroup.remove(ring.mesh);
   }
 
   private buildOrigamiStars(): void {

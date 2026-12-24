@@ -49,6 +49,13 @@ const INITIAL_HUD: HudSnapshot = {
   missionToast: null,
   discoveredLandmarks: [],
   sessionSeconds: 0,
+  hearts: 3,
+  maxHearts: 3,
+  shieldFlash: 0,
+  endlessTimeLeft: 45,
+  endlessWave: 1,
+  endlessRingsCleared: 0,
+  activeBounty: null,
   playerX: 0,
   playerZ: 38,
   playerYaw: 0,
@@ -60,6 +67,8 @@ const INITIAL_HUD: HudSnapshot = {
     selectedTrail: 'ivory',
     upgrades: { lift: 0, draft: 0, speed: 0 },
     bestScore: 0,
+    bestEndlessScore: 0,
+    bestEndlessRings: 0,
     bestTimeSeconds: null,
     bestMedal: 'none',
     completedRuns: 0,
@@ -175,6 +184,7 @@ export const App: React.FC = () => {
             onRespawn={() => engineRef.current?.respawnAtCheckpoint()}
             onRestart={() => void engineRef.current?.restartCurrentRun()}
             onNextStage={() => void engineRef.current?.playNextStage()}
+            onStartEndless={() => handleStart('endless', 'city')}
             onDoubleStars={async () => (await engineRef.current?.doubleRunBonusStars()) ?? false}
             onReviveWithAd={async () => (await engineRef.current?.reviveWithAd()) ?? false}
             onTitle={() => void engineRef.current?.returnToTitle()}

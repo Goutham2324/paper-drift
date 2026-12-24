@@ -1532,3 +1532,120 @@ body,
     height: 80px;
   }
 }
+
+/* ---------------- v2.4.0 Endless Drift, Shield Hearts & Live Bounties ---------------- */
+.mode-tabs.three-col {
+  grid-template-columns: 1.25fr 0.85fr 0.95fr;
+}
+
+.endless-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.endless-perks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.endless-perk-chip {
+  flex: 1;
+  min-width: 112px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 8px;
+  border-radius: 10px;
+  background: rgba(110, 231, 216, 0.1);
+  border: 1px solid rgba(110, 231, 216, 0.28);
+  color: var(--teal);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.endless-perk-chip.gold {
+  background: rgba(255, 209, 102, 0.12);
+  border-color: rgba(255, 209, 102, 0.35);
+  color: var(--gold);
+}
+
+.endless-best-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 244, 224, 0.12);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.endless-best-row strong {
+  color: var(--gold);
+}
+
+.hangar-ready-btn {
+  border-color: rgba(255, 209, 102, 0.65) !important;
+  background: rgba(255, 209, 102, 0.16) !important;
+  color: var(--gold) !important;
+}
+
+.hud-hearts {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.hud-center-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.hud-bounty-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--cream);
+  white-space: nowrap;
+}
+
+.hud-clock-low {
+  animation: clockPulse 0.7s ease-in-out infinite alternate;
+}
+
+@keyframes clockPulse {
+  from { opacity: 1; }
+  to { opacity: 0.48; }
+}
+
+@media (max-height: 520px) {
+  .endless-panel {
+    gap: 7px;
+  }
+  .endless-perk-chip {
+    padding: 5px 6px;
+    font-size: 10px;
+    min-width: 96px;
+  }
+  .hud-bounty-pill {
+    padding: 3px 8px;
+    font-size: 10px;
+  }
+}
+
+@media (max-width: 720px) {
+  .hud-bounty-pill {
+    font-size: 10px;
+    padding: 3px 8px;
+  }
+}
