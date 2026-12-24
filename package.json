@@ -1,13 +1,15 @@
 {
   "name": "paper-plane-world",
   "private": true,
-  "version": "2.4.0",
+  "version": "2.4.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "build:crazygames": "node scripts/build-crazygames.mjs",
     "build:playgama": "node scripts/build-playgama.mjs",
+    "build:poki": "node scripts/build-poki.mjs",
+    "build:itch": "node scripts/build-itch.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

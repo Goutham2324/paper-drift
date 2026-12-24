@@ -47,7 +47,7 @@ interface PokiSDK {
   rewardedBreak?: () => Promise<boolean>;
 }
 
-export const GAME_VERSION = '2.4.0';
+export const GAME_VERSION = '2.4.1';
 
 interface PlaygamaBridge {
   gameVersion?: string;

@@ -3,10 +3,17 @@ import { ZoneId } from './types';
 type SfxKey = 'ring' | 'star' | 'boost' | 'crash' | 'nearmiss';
 
 /**
- * Populate with filenames once real CC0 .mp3/.ogg assets are added to public/audio/.
- * Kept empty while using fallback soundscape so zero 404 requests fire at runtime.
+ * Verified CC0 1.0 Public Domain compressed .mp3 audio assets bundled in public/audio/.
+ * Satisfies Playgama 3.3.2 (real compressed audio files) with clean Web Audio routing.
  */
-const BUNDLED_AUDIO_MANIFEST: Partial<Record<SfxKey | 'bgm', string>> = {};
+const BUNDLED_AUDIO_MANIFEST: Partial<Record<SfxKey | 'bgm', string>> = {
+  bgm: 'bgm_ambient.mp3',
+  ring: 'sfx_ring.mp3',
+  star: 'sfx_star.mp3',
+  boost: 'sfx_boost.mp3',
+  crash: 'sfx_crash.mp3',
+  nearmiss: 'sfx_nearmiss.mp3',
+};
 
 /**
  * Hybrid Audio Engine (Playgama 3.3.2 ready!):
@@ -146,28 +153,32 @@ export class AudioEngine {
       })
     );
 
-    // Optional looping ambient music track (muted cleanly via master state)
+    // Looping ambient music track decoded into Web Audio for gapless looping & instant ad/platform muting
     const bgmFile = BUNDLED_AUDIO_MANIFEST.bgm;
     if (bgmFile) {
       try {
         const bgmUrl = `${base}audio/${bgmFile}`;
-        const probe = await fetch(bgmUrl, { method: 'HEAD' });
-        const ct = probe.headers.get('content-type') || '';
-        if (probe.ok && !ct.includes('text/html')) {
-          const audio = new Audio(bgmUrl);
-          audio.loop = true;
-          audio.volume = this.muted ? 0 : 0.34;
-          this.bgmAudio = audio;
+        const res = await fetch(bgmUrl);
+        const ct = res.headers.get('content-type') || '';
+        if (res.ok && !ct.includes('text/html') && this.ctx && this.masterGain) {
+          const arr = await res.arrayBuffer();
+          const buf = await this.ctx.decodeAudioData(arr);
+          if (!this.ctx || !this.masterGain) return;
+          const src = this.ctx.createBufferSource();
+          src.buffer = buf;
+          src.loop = true;
+          const g = this.ctx.createGain();
+          g.gain.value = 0.34;
+          src.connect(g);
+          g.connect(this.masterGain);
+          src.start();
           this.useExternalBgm = true;
-          if (this.padGain && this.ctx) {
+          if (this.padGain) {
             this.padGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.25);
-          }
-          if (!this.muted) {
-            void audio.play().catch(() => {});
           }
         }
       } catch {
-        // Optional track not present
+        // Keep gentle fallback ambient pad if decode fails
       }
     }
   }

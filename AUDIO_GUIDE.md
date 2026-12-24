@@ -1,16 +1,14 @@
-# Audio Assets Guide (Playgama Requirement 3.3.2)
+# Audio Assets & CC0 License Record (Playgama Requirement 3.3.2)
 
-Playgama catalog moderation requires **real compressed `.mp3` or `.ogg` audio files** (not code-synthesized Web Audio tones).
+All 6 compressed `.mp3` audio files bundled in `public/audio/` are sourced from **CC0 1.0 Universal (Public Domain)** releases on OpenGameArt.org (commercial use permitted, no attribution required, normalized with FFmpeg):
 
-`src/game/AudioEngine.ts` automatically loads and plays any of these files as soon as they exist in `public/audio/`:
-
-| File | What it plays | Suggested CC0 Source |
+| Bundled File | Role | Source & License |
 |---|---|---|
-| `public/audio/bgm_ambient.mp3` | Soft looping ambient acoustic/piano music | Pixabay / OpenGameArt / Freesound (CC0) |
-| `public/audio/sfx_ring.mp3` | Bright chime when flying through a golden ring | Freesound (CC0) |
-| `public/audio/sfx_star.mp3` | Sparkle pickup sound for Origami Stars | Freesound (CC0) |
-| `public/audio/sfx_boost.mp3` | Soft wind-whoosh for Space / Draft boost | Freesound (CC0) |
-| `public/audio/sfx_nearmiss.mp3` | Crisp air-swoosh on Close Call / wing-skim bounce | Freesound (CC0) |
-| `public/audio/sfx_crash.mp3` | Gentle paper crumple / thud on crash | Freesound (CC0) |
+| `public/audio/bgm_ambient.mp3` | 67s looping chill ambient soundtrack | *Chill (Loopable)* by Pro Sensory — [OpenGameArt](https://opengameart.org/content/chill-loopable) (**CC0 1.0**) |
+| `public/audio/sfx_ring.mp3` | Golden ring chime | *Completion sound* — [OpenGameArt](https://opengameart.org/content/completion-sound) (**CC0 1.0**) |
+| `public/audio/sfx_star.mp3` | Origami Star pickup sparkle | *Plingy Coin* — [OpenGameArt](https://opengameart.org/content/plingy-coin) (**CC0 1.0**) |
+| `public/audio/sfx_boost.mp3` | Wing-tuck draft boost whoosh | *Air whoosh* — [OpenGameArt](https://opengameart.org/content/air-whoosh) (**CC0 1.0**) |
+| `public/audio/sfx_nearmiss.mp3` | Close Call / Shield Bounce chime | *Interface Sounds* (`glass_005`) by Kenney — [OpenGameArt](https://opengameart.org/content/interface-sounds) (**CC0 1.0**) |
+| `public/audio/sfx_crash.mp3` | Recorded paper crumple on crash | *Various Paper Sound Effects* (`paper_crushed_-_1`) by Luckius — [OpenGameArt](https://opengameart.org/content/various-paper-sound-effects) (**CC0 1.0**) |
 
-After dropping the files in `public/audio/`, run `npm run build:playgama` (and `npm run build:crazygames`). They are bundled straight inside the archive with zero extra code changes.
+Loaded via `BUNDLED_AUDIO_MANIFEST` in `src/game/AudioEngine.ts` through Web Audio (`masterGain`) so platform mute and ad mute take effect within 1 frame.
